@@ -45,6 +45,10 @@ end
 local CreateFrame = ns.CreateFrame
 
 local DEFAULT_SETTINGS = {
+    partyQuestEnabled = false,
+    partyQuestFollow = true,
+    partyQuestNavigate = true,
+    partyQuestPeer = "",
     isShown = true,
     shouldShowUnitQuests = true, -- a creature's tooltip lists the quest items it drops (with chances) and kills it counts for
     isLocked = false,

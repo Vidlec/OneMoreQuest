@@ -143,3 +143,8 @@ Core\Settings.lua
 Chronicle\ChroniclePage.lua
 Chronicle\ChronicleDays.lua
 Chronicle\ChroniclePictures.lua
+
+PartyQuest\Protocol.lua
+Locales\CzechCompanion.lua
+PartyQuest\Integration.lua
+PartyQuest\Transport.lua

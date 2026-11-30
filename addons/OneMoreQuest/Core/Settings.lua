@@ -1154,6 +1154,29 @@ SettingsPage.SECTIONS = {
                 title = "Progress",
                 options = {
                     {
+                        key = "partyQuestEnabled",
+                        label = "Show companion quests",
+                        note = "Show your companion's quests in this tracker and on the map, even if you finished them. Both players need this experimental build.",
+                    },
+                    {
+                        key = "partyQuestFollow",
+                        label = "Follow companion focus",
+                        note = "Follow their selection automatically. Turn off to select their quests yourself.",
+                    },
+                    {
+                        key = "partyQuestNavigate",
+                        label = "Navigate to companion quest",
+                        note = "Use OneMoreQuest locations and TomTom for the selected companion quest.",
+                    },
+                    {
+                        label = "Companion",
+                        buttonText = "Next companion",
+                        note = "With two players the companion is selected automatically. With more players use this button; the selected name appears in the tracker.",
+                        handleClick = function()
+                            ns.PartyQuest.nextPeer()
+                        end,
+                    },
+                    {
                         key = "shouldShareProgress",
                         label = "Share quest progress with my group",
                         note = "Members with OneMoreQuest or Questie see your exact counts, in dungeons too. Theirs show either way.",

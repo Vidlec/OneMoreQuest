@@ -2,6 +2,12 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.19.1 (proposed)
+
+**New**
+
+- Show a companion's quests and progress in the tracker and on the map, even after finishing them yourself. Follow their selected quest automatically or choose one by hand, with navigation to its next objective or turn-in. Both players need the companion feature.
+
 ## 0.19.0
 
 **Changed**
