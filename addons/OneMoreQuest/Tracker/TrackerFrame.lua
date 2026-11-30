@@ -93,6 +93,14 @@ end
 ---@param entry table The quest as the tracker shows it (Model's entry)
 ---@return boolean isOpened False when the game would not open the map (it opens none for an addon in a fight)
 function Tracker.openInLog(entry)
+    if entry.partyQuestOwner then
+        ns.PartyQuest.select(entry.questId)
+        if not ns.MapDock.isMapHandsOff() and not (InCombatLockdown and InCombatLockdown()) then
+            ns.MapDock.open()
+            ns.MapDock.showQuest(entry)
+        end
+        return true
+    end
     local questId = entry.questId
     if not ns.settings.shouldReplaceQuestLog and QuestMapFrame_OpenToQuestDetails then
         if ns.MapDock.isMapHandsOff() then
@@ -209,6 +217,9 @@ end
 ---@param entry table The quest as the tracker shows it (Model's entry)
 ---@param owner table The frame the menu opens at (the quest's row)
 function Tracker.openQuestMenu(entry, owner)
+    if entry and entry.partyQuestOwner then
+        return ns.PartyQuest.openMenu(entry, owner)
+    end
     if not entry or not MenuUtil or not MenuUtil.CreateContextMenu then
         return
     end
@@ -228,6 +239,9 @@ end
 
 ---A zone heading's actions on a right click: untracking all its quests at once, as on the game's tracker.
 local function openZoneMenu(row)
+    if row.zoneId == -900001 then
+        return
+    end -- remote quests cannot be watched/unwatched in the local log
     if not MenuUtil or not MenuUtil.CreateContextMenu then
         return
     end

@@ -107,6 +107,7 @@ test("every module registers the moments it takes part in, in the TOC's order", 
             "MapHover(create)",
             "Compatibility(create)",
             "SettingsPage(create)",
+            "PartyQuest(CHAT_MSG_ADDON,GROUP_ROSTER_UPDATE,create)",
         }, " "),
         "the modules and their moments"
     )

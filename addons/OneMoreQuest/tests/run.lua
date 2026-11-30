@@ -330,5 +330,11 @@ for _, area in ipairs(AREAS) do
     chunk()
 end
 
+-- Run the additional regression checks after the shared fake-game suite.
+test("Companion regression checks", function()
+    ADDON_ROOT = "."
+    dofile("tests/Companion/test.lua")
+end)
+
 print(string.format("%d passed, %d failed", passedCount, failedCount))
 os.exit(failedCount == 0 and 0 or 1)
