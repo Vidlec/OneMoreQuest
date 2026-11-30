@@ -330,5 +330,11 @@ for _, area in ipairs(AREAS) do
     chunk()
 end
 
+-- Run the additional regression checks after the shared fake-game suite.
+test("MapHoverSecret regression checks", function()
+    ADDON_ROOT = "."
+    dofile("tests/MapHoverSecret/test.lua")
+end)
+
 print(string.format("%d passed, %d failed", passedCount, failedCount))
 os.exit(failedCount == 0 and 0 or 1)

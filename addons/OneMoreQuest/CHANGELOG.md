@@ -2,6 +2,12 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.19.1 (proposed)
+
+**Fixed**
+
+- Map hover tooltips leave protected frame sizes and cursor positions to the game instead of trying to compare them during combat.
+
 ## 0.19.0
 
 **Changed**

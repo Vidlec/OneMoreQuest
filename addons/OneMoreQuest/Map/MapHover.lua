@@ -18,6 +18,14 @@ local CHANCE_COLOR = { 0.55, 0.8, 1 } -- as on creatures' tooltips
 local MAX_SOURCES = 3 -- creatures listed under an item objective; the rest are counted
 local MAX_QUESTS = 4 -- listed under the cursor; past that the areas are too thick to point at one
 local CHECK_SECONDS = 0.05
+-- Secret values retain their ordinary Lua type. Test access before comparison,
+-- arithmetic, branching on a value, or diagnostic formatting.
+local function readable(value)
+    return not (issecretvalue and issecretvalue(value)) and not (canaccessvalue and not canaccessvalue(value))
+end
+local function readableNumber(value)
+    return readable(value) and type(value) == "number"
+end
 local MAX_PIN_SIZE = 48 -- a frame under the cursor this small is a pin, which shows its own tooltip
 
 ---Adds one quest's lines to a tooltip, in the game's words for a quest area.
@@ -284,7 +292,10 @@ local function isOverPin(focus)
         return false
     end
     local width, height = focus:GetSize()
-    return type(width) == "number" and width <= MAX_PIN_SIZE and type(height) == "number" and height <= MAX_PIN_SIZE
+    if not readableNumber(width) or not readableNumber(height) then
+        return true -- unknown/protected frame: leave its tooltip to the game
+    end
+    return width <= MAX_PIN_SIZE and height <= MAX_PIN_SIZE
 end
 
 local isReporting = false -- /omq hover: say what the hover sees, to find out why a tooltip does not show
@@ -302,7 +313,16 @@ local function describeFrame(frame)
     if frame.GetSize then
         width, height = frame:GetSize()
     end
-    local name = frame.GetName and frame:GetName() or (frame.GetObjectType and frame:GetObjectType()) or "?"
+    if not readableNumber(width) or not readableNumber(height) then
+        return "a frame with protected or unavailable dimensions"
+    end
+    local name = frame.GetName and frame:GetName()
+    if not readable(name) then
+        return "a frame with a protected name"
+    end
+    if not name then
+        name = "?"
+    end
     return string.format("%s %dx%d%s", tostring(name), width or 0, height or 0, frame.mark and " (our mark)" or "")
 end
 
@@ -380,7 +400,12 @@ local function getMapPointer(map, container)
     local padX, padY
     if ns.GamepadMap then
         padX, padY = ns.GamepadMap.getPointer(map)
-        ns.GamepadMap.pointAt(map, padX, padY)
+        if readable(padX) and readable(padY) then
+            ns.GamepadMap.pointAt(map, padX, padY)
+        end
+    end
+    if not readable(padX) or not readable(padY) then
+        return true, false, false
     end
     if padX ~= nil then
         local isPointing = container ~= nil and ns.GamepadMap.isOver(container, padX, padY)
@@ -484,6 +509,10 @@ local function findQuestsUnderPointer(map, drawn, isPad, now)
         x, y = map:GetNormalizedCursorPosition()
     end
     local canvasScale = map.GetCanvasScale and map:GetCanvasScale()
+    if not readableNumber(x) or not readableNumber(y) or not readable(canvasScale) then
+        rest.at = nil
+        return nil
+    end
     if isPointerResting(map, drawn, x, y, canvasScale, now) then
         return rest.quests -- (resting: what was found there)
     end
@@ -555,12 +584,23 @@ local function findMinimapQuests()
     local cursorX, cursorY = GetCursorPosition()
     local scale = Minimap:GetEffectiveScale()
     local centerX, centerY = Minimap:GetCenter()
-    if not cursorX or not centerX or not scale or scale <= 0 then
+    if
+        not readableNumber(cursorX)
+        or not readableNumber(cursorY)
+        or not readableNumber(centerX)
+        or not readableNumber(centerY)
+        or not readableNumber(scale)
+        or scale <= 0
+    then
         return {}
     end
     -- Pixels from the minimap's middle, up positive, as the minimap's marks are placed
     local x, y = cursorX / scale - centerX, cursorY / scale - centerY
-    local half = Minimap:GetWidth() / 2
+    local width = Minimap:GetWidth()
+    if not readableNumber(width) then
+        return {}
+    end
+    local half = width / 2
     if half <= 0 or ns.MinimapPins.getEdgeDistance(x / half, y / half) > 1 then
         report(
             string.format("minimap: cursor %.1f, %.1f from the middle is past its edge (half width %.1f)", x, y, half)
@@ -602,7 +642,14 @@ local function getMinimapCursor()
     local cursorX, cursorY = GetCursorPosition()
     local scale = Minimap:GetEffectiveScale()
     local centerX, centerY = Minimap:GetCenter()
-    if not cursorX or not centerX or not scale or scale <= 0 then
+    if
+        not readableNumber(cursorX)
+        or not readableNumber(cursorY)
+        or not readableNumber(centerX)
+        or not readableNumber(centerY)
+        or not readableNumber(scale)
+        or scale <= 0
+    then
         return nil
     end
     return cursorX / scale - centerX, cursorY / scale - centerY
