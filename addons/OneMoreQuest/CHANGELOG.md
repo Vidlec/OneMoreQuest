@@ -15,6 +15,7 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 **Fixed**
 
 - The My quests, Available and Dungeons tabs no longer stay gone after you close Settings or the Chronicle, or go back from a quest's page with quest details on a page of their own, until a /reload. Thanks to the player who reported it.
+- With quest details on a page of their own, the top of a quest's page is no longer hidden behind its header.
 
 ## 0.20.1
 

@@ -1155,6 +1155,34 @@ test(
     end
 )
 
+test("a quest's page starts as far under its header on a page of its own as beside the list", function()
+    local ns, state = createAddon()
+    setQuest(state, 301, false, { killObjective(2, 12) })
+    ns.Tracker.create()
+    ns.Log.create()
+    ns.MapDock.create()
+    ns.MapDock.apply()
+    ns.Log.toggle()
+    ---@return number gap From the header's top to the page's, as each was last placed
+    local function measureGap()
+        ns.Log.selectQuest(301)
+        ns.Log.refresh()
+        local tops = {}
+        for name, frame in pairs({ header = ns.LogState.pageHeader, page = ns.Log.getPageCanvas().frame }) do
+            for _, point in ipairs(rawget(frame, "points") or {}) do
+                tops[name] = point[1] == "TOPLEFT" and point[5] or tops[name]
+            end
+        end
+        return tops.header - tops.page
+    end
+    local beside = measureGap()
+    ns.settings.questDetails = "own"
+    ns.Log.refresh() -- (one pane now, with the list; the quest opened next takes its place)
+    local own = measureGap()
+    expectEqual(ns.Log.isPageSpread(), true, "the page has the list's place, the way back over it")
+    expectEqual(own, beside, "the page no higher under its header than beside the list")
+end)
+
 test("every quest's Wowhead link: WoW Forever's page, in the game's language where Wowhead has a site in it", function()
     local ns = createAddon()
     expectEqual(ns.WowheadLink.getUrl(518), "https://www.wowhead.com/forever/quest=518", "English without a language")

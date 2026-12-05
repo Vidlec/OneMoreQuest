@@ -184,12 +184,16 @@ do
             header:SetHeight(height)
         end
         header:SetShown(content.title ~= nil)
+        -- Under the header wherever the window put it: lower by the way back to the list, when the page has the
+        -- list's place (the page stood that much too high there, its first lines behind the header)
+        local topInset = State.frame.pageTopInset
+        local headerTop = PAGE_TOP + (type(topInset) == "number" and topInset or 0) -- (the diagram's page has none)
         State.detail.frame:SetPoint(
             "TOPLEFT",
             State.frame,
             "TOPLEFT",
             State.frame.pageLeft or LIST_WIDTH + 2,
-            -PAGE_TOP - height + getPageOverlap(header, content.title, header.questId, height)
+            -headerTop - height + getPageOverlap(header, content.title, header.questId, height)
         )
     end
 
