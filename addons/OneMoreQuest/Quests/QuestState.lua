@@ -640,11 +640,12 @@ function QuestState.getLogSize()
     return count, max
 end
 
----The quest giver's text. The game only hands it out for the selected quest.
----@return string? description
-function QuestState.getDescription(questId)
+---A quest's own texts, as the game's quest log writes them. The game only hands them out for the selected quest.
+---@return string? description The quest giver's text
+---@return string? objectives What the quest asks, the paragraph the game's log puts above the objectives' counts
+local function readLogTexts(questId)
     if not GetQuestLogQuestText or not QuestState.isInLog(questId) then
-        return nil
+        return nil, nil
     end
     -- Selecting makes the game announce a quest log change, so it is done only when the selection differs
     if
@@ -652,9 +653,35 @@ function QuestState.getDescription(questId)
     then
         C_QuestLog.SetSelectedQuest(questId)
     end
-    local description = GetQuestLogQuestText(C_QuestLog.GetLogIndexForQuestID(questId))
+    local description, objectives = GetQuestLogQuestText(C_QuestLog.GetLogIndexForQuestID(questId))
+    return description, objectives
+end
+
+---The quest giver's text.
+---@return string? description
+function QuestState.getDescription(questId)
+    local description = readLogTexts(questId)
     -- In the player's language, when a translation addon has the quest's story
     return description ~= "" and ns.QuestText.getDescription(questId, description) or nil
+end
+
+---@return string? text A text without the spaces round it; nil for one that says nothing
+local function trimText(text)
+    local trimmed = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    return trimmed ~= "" and trimmed or nil
+end
+
+---What the quest asks, in its own words: the game's own for a quest in the log, as its quest log says it; the
+---database's when the game gives none.
+---@return string? text In the player's language when a translation addon has it; nil for a quest that says nothing
+function QuestState.getObjectivesText(questId)
+    local _, fromGame = readLogTexts(questId)
+    local english = trimText(fromGame)
+    if not english then
+        local lines = ns.Database.getQuestField(questId, "objectivesText")
+        english = type(lines) == "table" and trimText((table.concat(lines, " "):gsub("%s+", " "))) or nil
+    end
+    return english and ns.QuestText.getObjectives(questId, english) or nil
 end
 
 ---@param rewardType string "reward" or "choice", as the game's tooltip names the two kinds

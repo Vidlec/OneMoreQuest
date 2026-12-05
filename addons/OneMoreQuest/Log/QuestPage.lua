@@ -392,7 +392,19 @@ local function composeLogFacts(entry, view, group)
     return factsText, zoneLink
 end
 
----The quest's page, the things that matter first: what it is, what it gives, what is left to do and where.
+---What the quest asks, in its own words, where the game's quest log has it: over the objectives. The quest's own
+---text is no spoiler, so no Spoilers choice holds it back: with places held back, it is what says where to go.
+---@return number y Below the block, unchanged for a quest that says nothing
+local function addQuestWords(y, questId)
+    local words = ns.QuestState.getObjectivesText(questId)
+    if not words then
+        return y
+    end
+    y = addHeading(y, ns.L("What it asks"))
+    return addBody(y, words) + 10
+end
+
+---The quest's page, the things that matter first: what it asks, what it gives, what is left to do and where.
 ---The story and the chain follow, each open unless folded.
 ---@return number height
 local function drawLogQuest(entry)
@@ -411,6 +423,7 @@ local function drawLogQuest(entry)
     )
     local y = 12
     local rewardsExtraHeight = QuestPage.setPageRewards((not view or view.rewards ~= "hidden") and entry.questId or nil)
+    y = addQuestWords(y, entry.questId)
     y = addQuestItem(y, entry)
     y = QuestPage.addToDo(y, entry, details)
     if view and ns.Spoilers.canHint(entry.questId) then

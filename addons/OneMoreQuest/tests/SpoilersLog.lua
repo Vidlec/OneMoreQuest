@@ -349,3 +349,32 @@ test("Purist: the window is still a log of the player's own quests", function()
     expectEqual(page:find(" %d+, %d+") == nil, true, "and no place")
     expectEqual(isListed(ns, 201), true, "the other quest listed")
 end)
+
+test("a quest's page says what it asks, in the game's own words, whatever the Spoilers choice", function()
+    local ns, state = createAddon()
+    setQuest(state, 201, false, { killObjective(2, 12) })
+    setQuest(state, 605, false, {})
+    local asked = "Slay 12 Roadside Bandits for the watch."
+    -- The game's quest log: the story, then what the quest asks (nothing but spaces for the other quest)
+    GetQuestLogQuestText = function(logIndex)
+        return "A story.", logIndex == C_QuestLog.GetLogIndexForQuestID(201) and ("  " .. asked .. "\n") or "  "
+    end
+    local draw = openWindow(ns)
+    local page = draw(201)
+    expectEqual(has(page, "What it asks\n" .. asked .. "\n"), true, "the game's words, the spaces round them cut")
+    expectEqual(
+        page:find(asked, 1, true) < page:find("To do", 1, true),
+        true,
+        "over the objectives, as the game's log has them"
+    )
+    ns.Spoilers.setPreset("purist")
+    expectEqual(has(draw(201), asked), true, "Purist: the quest's own text is not held back")
+    ns.Spoilers.setPreset("guide")
+    expectEqual(
+        has(draw(605), "What it asks\nWait for the envoy to finish.\n"),
+        true,
+        "the database's words where the game gives none"
+    )
+    GetQuestLogQuestText = nil
+    expectEqual(has(draw(201), "What it asks"), false, "no heading for a quest that says nothing")
+end)

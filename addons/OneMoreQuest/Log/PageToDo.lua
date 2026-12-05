@@ -56,9 +56,7 @@ end
 ---The game's tooltip over an objective with no place: what the quest itself says, in the player's language when a
 ---translation addon gives it, and why there is no mark.
 function QuestPage.showQuestWords(button, data)
-    local english = ns.Database.getQuestField(data.questId, "objectivesText")
-    english = type(english) == "table" and table.concat(english, " "):gsub("%s+", " "):match("^%s*(.-)%s*$") or nil
-    local words = english and english ~= "" and ns.QuestText.getObjectives(data.questId, english) or nil
+    local words = ns.QuestState.getObjectivesText(data.questId) -- (the words the page has under "What it asks")
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
     GameTooltip:SetText(data.title or "", 1, 1, 1)
     if words then

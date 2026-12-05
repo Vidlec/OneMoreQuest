@@ -7,6 +7,7 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 **New**
 
 - OneMoreQuest speaks Korean (한국어): on a Korean client it starts in Korean, and Settings, About, Language switches between it and English or Czech. Quests, places, people and items keep the names the game gives them; dates read as Korean writes them (2026년 11월 17일 화요일). Korean is offered only on a Korean client, whose fonts have Hangul.
+- A quest's page now shows the quest's objective text, the same paragraph the game's own quest log shows, under "What it asks" above the To do list. Spoiler settings don't hide it.
 
 **Changed**
 
