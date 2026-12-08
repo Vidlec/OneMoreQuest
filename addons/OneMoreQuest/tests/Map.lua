@@ -3674,3 +3674,67 @@ test("with the kept drawing chosen, the map's drawing still draws in every look,
     ns.MapMarks.draw(WorldMapFrame)
     expectEqual(ns.MapMarks.getDrawn(WorldMapFrame).isPinned, false, "the other drawing chosen again: as before")
 end)
+
+test("bundled quests to pick up: close ones share one counted mark, low-level and item marks apart", function()
+    local ns = createAddon()
+    local function giver(questId, x, y, level, extra)
+        local mark = { kind = "giver", questId = questId, x = x, y = y, level = level, isRepeatable = false }
+        mark.lines = { string.format("[%d] Quest %d - Someone %d", level, questId, questId) }
+        for key, value in pairs(extra or {}) do
+            mark[key] = value
+        end
+        return mark
+    end
+    local marks = ns.MapMarks.bundleGivers({
+        giver(1, 0.300, 0.300, 12),
+        giver(2, 0.310, 0.305, 10),
+        giver(3, 0.305, 0.290, 11, { questIds = { 3, 4 }, lines = { "Someone", "[11] Quest 3", "[13] Quest 4" } }),
+        giver(5, 0.302, 0.302, 4, { isLowLevel = true }),
+        giver(6, 0.300, 0.300, 12, { itemIcon = 134939 }),
+        giver(7, 0.300, 0.300, 12, { isFocused = true }),
+        giver(8, 0.600, 0.600, 12),
+    }, 0.02)
+    expectEqual(#marks, 5, "the camp's three one bundle; low-level, item, selected and far apart")
+    local bundle = marks[1]
+    expectEqual(bundle.isBundle, true, "a bundle")
+    expectEqual(table.concat(bundle.questIds, ","), "2,3,1,4", "its four quests, lowest first")
+    expectEqual(bundle.lines[1], "4 quests to pick up", "headed by their count")
+    expectEqual(bundle.lines[2], "[10] Quest 2", "each quest's line, no giver named")
+    expectEqual(math.abs(bundle.x - 0.305) < 0.001, true, "in the middle of them")
+    expectEqual(marks[5].questId, 8, "a lone mark stays as it is")
+end)
+
+test("bundles part as the map zooms in; none zoomed in fully, none with the setting off", function()
+    local ns = createAddon()
+    local zoom = 0
+    local map = {
+        GetCanvasZoomPercent = function()
+            return zoom
+        end,
+    }
+    expectEqual(ns.MapMarks.getBundleApart(map, 1000), nil, "the setting off: no bundles")
+    ns.settings.shouldBundleGivers = true
+    local outApart = ns.MapMarks.getBundleApart(map, 1000)
+    expectEqual(outApart > 0.015 and outApart < 0.035, true, "zoomed out: about 24 pixels of 1000")
+    expectEqual(ns.MapMarks.getBundleApart(map, 1010), outApart, "a little zoom keeps the same step")
+    zoom = 0.5
+    expectEqual(ns.MapMarks.getBundleApart(map, 3000) < outApart, true, "zoomed in: nearer")
+    zoom = 1
+    expectEqual(ns.MapMarks.getBundleApart(map, 6000), nil, "zoomed in fully: only one NPC's quests share a mark")
+end)
+
+test("bundled quests to pick up on the world map: no quest lost", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    local separate = getMarks(ns.MapMarks.compose(1420), "giver")
+    local bundled = getMarks(ns.MapMarks.compose(1420, nil, 0.5), "giver")
+    expectEqual(#bundled <= #separate, true, "never more marks")
+    local function countQuests(marks)
+        local count = 0
+        for _, mark in ipairs(marks) do
+            count = count + (mark.questIds and #mark.questIds or 1)
+        end
+        return count
+    end
+    expectEqual(countQuests(bundled), countQuests(separate), "every quest still on the map")
+end)

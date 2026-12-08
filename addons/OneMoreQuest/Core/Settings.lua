@@ -1119,6 +1119,12 @@ SettingsPage.SECTIONS = {
                     },
                     { key = "shouldShowPvp", label = "Include PvP quests", note = "Battleground quests." },
                     {
+                        -- (MapMarks.bundleGivers: on the world map, where a town's or a camp's "!" pile up)
+                        key = "shouldBundleGivers",
+                        label = "Bundle quests that start close together",
+                        note = 'One "!" with a count for the quests of a camp or a town on the world map; its tooltip lists them all.',
+                    },
+                    {
                         key = "shouldShowAQWarEffort",
                         label = "Include the Ahn'Qiraj War Effort quests",
                         note = "The realm-wide drive to open Ahn'Qiraj, over on every realm: its supply donations and the cities' Commendation Signets. Most are repeatable: they show with repeatable quests included.",

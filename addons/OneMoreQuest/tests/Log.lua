@@ -222,7 +222,7 @@ test("every switch on the settings page is a real setting with a default", funct
             expectEqual(type(ns.settings[key]), "boolean", "setting " .. key)
         end
     end
-    expectEqual(count, 48, "settings switched on the page")
+    expectEqual(count, 49, "settings switched on the page")
     -- Settings with several values: each one's values are what the code acts on (the options as the page has them:
     -- some are made by a helper, a colour for each kind of quest)
     for _, section in ipairs(ns.SettingsPage.SECTIONS) do

@@ -122,6 +122,8 @@ ns.Locale.add("ko", {
     ["Daily and repeatable hand-ins, and the cities' cloth donations."] = "일일·반복 납품 퀘스트와 도시의 옷감 기부 퀘스트입니다.",
     ["Include PvP quests"] = "PvP 퀘스트 포함",
     ["Battleground quests."] = "전장 퀘스트입니다.",
+    ["Bundle quests that start close together"] = "가까이에서 시작하는 퀘스트 묶기",
+    ['One "!" with a count for the quests of a camp or a town on the world map; its tooltip lists them all.'] = '세계 지도에서 야영지나 마을의 퀘스트를 개수가 붙은 "!" 하나로 묶습니다. 툴팁에 모두 표시됩니다.',
     ["Profit and kills"] = "수익과 처치",
     ["What a quest is worth, and how your luck runs."] = "퀘스트의 가치와 드랍 운을 보여 줍니다.",
     ["Count kills for drops"] = "드랍용 처치 수 세기",

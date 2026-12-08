@@ -2,6 +2,12 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.22.0
+
+**New**
+
+- Bundled quests to pick up: Settings, Quests to pick up, Bundle quests that start close together. The "!" of quests that start close together on the world map become one "!" with their count, its tooltip listing them all, in place of a pile of marks on one another. Zooming in parts them; zoomed in fully, only one person's quests share a mark, as before. Low-level quests bundle apart, in grey. Thanks to the player who asked.
+
 ## 0.21.0
 
 **New**

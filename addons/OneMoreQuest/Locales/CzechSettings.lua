@@ -122,6 +122,8 @@ ns.Locale.add("cs", {
     ["Daily and repeatable hand-ins, and the cities' cloth donations."] = "Denní a opakovatelná odevzdání a městské dary látek.",
     ["Include PvP quests"] = "Včetně PvP questů",
     ["Battleground quests."] = "Questy z battlegroundů.",
+    ["Bundle quests that start close together"] = "Sdružit questy, které začínají blízko sebe",
+    ['One "!" with a count for the quests of a camp or a town on the world map; its tooltip lists them all.'] = 'Jeden "!" s počtem pro questy jednoho tábora nebo města na mapě světa; jeho popisek je vypíše všechny.',
     ["Profit and kills"] = "Zisk a killy",
     ["What a quest is worth, and how your luck runs."] = "Kolik quest vynese a jak ti jde štěstí.",
     ["Count kills for drops"] = "Počítat killy na dropy",

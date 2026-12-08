@@ -1429,7 +1429,8 @@ end
 
 ---@return table[] marks The map's marks worked out anew from the quests, and kept for this map and view
 local function composeMarks(drawing, composedKey, keptMarks)
-    local marks = drawing.isShownHere and MapMarks.compose(drawing.mapId, drawing.isPeekIgnored) or {}
+    local marks = drawing.isShownHere and MapMarks.compose(drawing.mapId, drawing.isPeekIgnored, drawing.bundleApart)
+        or {}
     for _, mark in ipairs(marks) do
         mark.composedX, mark.composedY = mark.x, mark.y
     end
@@ -1933,7 +1934,15 @@ function MapMarks.draw(map, isZoomOnly, isSwapOnly)
     -- What the player chose to see (Spoilers; nil in Guide): Alt held over the world map shows it everything
     drawing.isPeekIgnored = map ~= WorldMapFrame
     drawing.spoilers = MapMarks.getSpoilers(drawing.isPeekIgnored)
-    local composedKey = tostring(mapId) .. "|" .. tostring(ns.MapPins.getViewKey()) .. "|" .. tostring(isHiddenHere)
+    -- How near quests to pick up stand to be bundled: a distance on the screen, so it changes, in steps, with the zoom
+    drawing.bundleApart = MapMarks.getBundleApart(map, drawing.width * drawing.scale)
+    local composedKey = tostring(mapId)
+        .. "|"
+        .. tostring(ns.MapPins.getViewKey())
+        .. "|"
+        .. tostring(isHiddenHere)
+        .. "|"
+        .. tostring(drawing.bundleApart)
     local keptMarks = getKeptMarksStore()
     local marks = getKeptMarks(composedKey, keptMarks, isZoomOnly, isSwapOnly)
     isZoomOnly = marks ~= nil

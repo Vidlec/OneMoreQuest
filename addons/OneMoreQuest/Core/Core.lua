@@ -152,6 +152,7 @@ local DEFAULT_SETTINGS = {
     shouldShowAvailableOnMap = true,
     logQuestMarks = "ours", -- the quests of the log on the maps: this addon's marks ("ours"), or the game's own markers ("game"), the quest givers still ours
     areMapGiversHidden = false, -- the "!" button on the map: quest givers' marks hidden there (not on the minimap)
+    shouldBundleGivers = false, -- quests to pick up that start close together share one "!" with a count on the map
     shouldHideBuiltInMapPins = true, -- the game's quest markers that this addon's pins replace
     shouldShowMinimapPins = true, -- the quest marks on the minimap, besides those on the world map
     shouldMapFollowPlayer = true, -- an open world map turns to the zone the player walks into
