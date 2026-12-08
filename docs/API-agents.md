@@ -194,7 +194,9 @@ Other kinds (`questData`, `mapView`, `partySync`) are not open to other addons.
   `CENTER`), re-anchor on each call (rows are reused for other quests), hide what no slot is given for. Protected
   button: child of `UIParent`, then `SetScale(slot.scale)`, `SetSize(slot.width, slot.height)`, `SetPoint("TOPLEFT",
   UIParent, "BOTTOMLEFT", slot.x, slot.y)`, outside combat only. Switched off by the player, OneMoreQuest calls
-  `place({})` once: take your things away.
+  `place({})` once: take your things away. Optional `move(slots)`: same slot shape with live coordinates, only
+  for changed positions while dragging outside combat, capped at 30 Hz. Update existing placements only; regular
+  `place` remains authoritative after release.
 - **history** records: `{ questId (required, whole number > 0), turnedInAt, acceptedAt, playerLevel, acceptedLevel,
   duration, experience, money }`; times, experience and money whole numbers from 0, levels 0 to 100; at most 20,000.
 - **lootRates**: each creature's answer is kept until the integrations change or you call `NotifyChanged()`.
