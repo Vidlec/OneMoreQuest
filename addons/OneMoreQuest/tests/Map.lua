@@ -1274,6 +1274,10 @@ test("zoomed far out, a zone too small on screen gathers its marks into one pill
         expectEqual(pill.isFocused, true, "the followed quest is there: its pill is edged in gold")
         expectEqual(pill.x, 0.45, "at the zone's middle")
         expectEqual(#ns.MapMarks.gatherZonePills(marks, 1414, 4000), #marks, "400 pixels across: the marks themselves")
+        -- A mark shared by several quests (a giver's, a bundle's) counts each of them, none twice
+        local shared = { kind = "giver", questId = 502, questIds = { 502, 503, 504 }, zoneId = zone, x = 0.2, y = 0.2 }
+        local withShared = ns.MapMarks.gatherZonePills({ marks[1], marks[6], shared }, 1414, 1000)
+        expectEqual(withShared[1].giverCount, 4, "a bundle's quests each counted, the one with its own mark once")
         local few = ns.MapMarks.gatherZonePills({ marks[1], marks[6] }, 1414, 1000)
         expectEqual(#few, 2, "two marks in a small zone stay marks: no pill for so few")
         expectEqual(few[1].kind ~= "zonePill" and few[2].kind ~= "zonePill", true, "neither is a pill")

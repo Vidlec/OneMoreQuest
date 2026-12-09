@@ -83,18 +83,35 @@ local function makePill(areaId, zoneMapId, box)
     }
 end
 
----A mark gathered into its zone's pill: kept with it (as they are when too few for a pill), its quest counted, and
+---@return number count How many of a mark's quests are new to `ids`, each noted there: a mark shared by several (a
+---giver's, a bundle's) counts each of its quests, once
+local function countNewQuests(ids, mark)
+    local count = 0
+    local questIds = mark.questIds
+    if questIds and #questIds > 0 then
+        for index = 1, #questIds do
+            if not ids[questIds[index]] then
+                ids[questIds[index]], count = true, count + 1
+            end
+        end
+    elseif mark.questId and not ids[mark.questId] then
+        ids[mark.questId], count = true, 1
+    end
+    return count
+end
+
+---A mark gathered into its zone's pill: kept with it (as they are when too few for a pill), its quests counted, and
 ---the followed quest's coin standing for the zone's quests, its pill edged in gold.
 local function addToPill(pill, mark)
     pill.marks = pill.marks or {}
     pill.marks[#pill.marks + 1] = mark
     local questId = mark.questId
-    if mark.kind == "giver" and questId and not pill.giverIds[questId] then
-        pill.giverIds[questId], pill.giverCount = true, pill.giverCount + 1
-    elseif mark.kind == "turnIn" and not mark.isPending and questId and not pill.readyIds[questId] then
-        pill.readyIds[questId], pill.readyCount = true, pill.readyCount + 1
-    elseif mark.kind == "objective" and questId and not pill.questIds[questId] then
-        pill.questIds[questId], pill.questCount = true, pill.questCount + 1
+    if mark.kind == "giver" then
+        pill.giverCount = pill.giverCount + countNewQuests(pill.giverIds, mark)
+    elseif mark.kind == "turnIn" and not mark.isPending then
+        pill.readyCount = pill.readyCount + countNewQuests(pill.readyIds, mark)
+    elseif mark.kind == "objective" then
+        pill.questCount = pill.questCount + countNewQuests(pill.questIds, mark)
     end
     -- (a grey "?", where a quest not yet done will be handed in, is no work there: not counted)
     if mark.isFocused and mark.kind ~= "giver" then
