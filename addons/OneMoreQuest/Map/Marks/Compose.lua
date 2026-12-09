@@ -2106,7 +2106,7 @@ end
 
 ---The quests to pick up on a map, each giver's quests sharing one "!" (mergeGivers), added to `marks`; those near one
 ---another bundled too, when bundleApart is given (bundleGivers).
-local function addGiverMarks(marks, mapId, spoilers, bundleApart)
+local function addGiverMarks(marks, mapId, spoilers, bundleApart, bundleApartDown)
     if not ns.Availability.isReady() or not ns.Availability.isShownOnMap() then
         return
     end
@@ -2129,7 +2129,8 @@ local function addGiverMarks(marks, mapId, spoilers, bundleApart)
     end
     local merged = MapMarks.mergeGivers(givers)
     if bundleApart then
-        merged = MapMarks.bundleGivers(merged, bundleApart)
+        -- (the quest picked stays out of the bundles, not the one under the mouse: a hover moves no bundle)
+        merged = MapMarks.bundleGivers(merged, bundleApart, bundleApartDown, ns.Log.getSelectedAvailableQuestId())
     end
     for _, mark in ipairs(merged) do
         marks[#marks + 1] = mark
@@ -2353,11 +2354,15 @@ function MapMarks.mergeGivers(givers)
             for key, value in pairs(lead) do
                 mark[key] = value
             end
+            -- On the spot of the first met, whichever leads: a quest under the mouse leads its giver's mark without
+            -- moving it (nor the bundle it is in)
+            mark.x, mark.y = entry.x, entry.y
             -- The giver's name heads its tooltip, then each quest
-            mark.questIds, mark.lines = {}, { lead.starterName or ns.L("quest giver") }
+            mark.questIds, mark.levels, mark.lines = {}, {}, { lead.starterName or ns.L("quest giver") }
             mark.isLowLevel, mark.isRepeatable = true, true
             for _, member in ipairs(members) do
                 mark.questIds[#mark.questIds + 1] = member.questId
+                mark.levels[#mark.levels + 1] = member.level or 0
                 mark.lines[#mark.lines + 1] = (member.lines[1] or ""):gsub(" %- .*$", "")
                 mark.isLowLevel = mark.isLowLevel and member.isLowLevel == true
                 mark.isRepeatable = mark.isRepeatable and member.isRepeatable == true
@@ -2372,15 +2377,18 @@ end
 -- Bundles (the setting "Bundle quests that start close together"): the "!" of quests that start close together, at a
 -- camp or in a town, share one mark with their count, its tooltip listing them all, as a giver with several quests
 -- does. How close is a distance on the screen, so zooming in parts them; zoomed in fully only one NPC's share a mark.
+-- A map that cannot zoom says it is zoomed out, so its close marks stay bundled: the tooltip lists them all the same.
 local BUNDLE_PIXELS = 24 -- marks this near one another on the screen share one
 local BUNDLE_STEP = math.sqrt(2) -- the distance kept in steps, so a zoom works the marks out again only now and then
 local ZOOMED_IN_FULLY = 0.999 -- the map's zoom (0 out to 1 in) from which nothing is bundled
 
 ---@param map table? The map frame drawn on (its zoom: GetCanvasZoomPercent)
 ---@param mapPixels number How wide the whole map is drawn on the screen now
----@return number? apart How near (a share of the map's width and of its height) quests to pick up stand to share a
----bundle, in steps; nil with the setting off, or the map zoomed in fully
-function MapMarks.getBundleApart(map, mapPixels)
+---@param mapPixelsDown number? How high (as wide when not given): a map is wider than high, so the same distance on
+---the screen is a larger share of its height
+---@return number? apart, number? apartDown How near quests to pick up stand to share a bundle, as a share of the
+---map's width (in steps) and of its height; nil with the setting off, or the map zoomed in fully
+function MapMarks.getBundleApart(map, mapPixels, mapPixelsDown)
     if not ns.settings.shouldBundleGivers or type(mapPixels) ~= "number" or mapPixels <= 0 then
         return nil
     end
@@ -2389,52 +2397,105 @@ function MapMarks.getBundleApart(map, mapPixels)
         return nil
     end
     local step = math.floor(math.log(BUNDLE_PIXELS / mapPixels) / math.log(BUNDLE_STEP) + 0.5)
-    return BUNDLE_STEP ^ step
+    local apart = BUNDLE_STEP ^ step
+    if type(mapPixelsDown) ~= "number" or mapPixelsDown <= 0 then
+        return apart, apart
+    end
+    return apart, apart * mapPixels / mapPixelsDown
 end
 
----@return string? key What a mark may be bundled with: marks of the same key only (low-level quests with low-level
----ones); nil for a mark kept on its own (a dropped item's picture, the quest selected)
-local function getBundleKey(mark)
-    if mark.kind ~= "giver" or mark.itemIcon or mark.isFocused then
+---@return boolean isSelected A mark of the quest selected to pick up (its own, or its giver's shared one)
+local function isSelectedGiver(mark, selectedQuestId)
+    if not selectedQuestId then
+        return false
+    end
+    if mark.questId == selectedQuestId then
+        return true
+    end
+    for _, questId in ipairs(mark.questIds or NONE) do
+        if questId == selectedQuestId then
+            return true
+        end
+    end
+    return false
+end
+
+---@return number? key What a mark may be bundled with: marks of the same key only. Low-level quests with low-level
+---ones, and a zone's or a dungeon's with its own, as the dungeon's one mark and a zone's pill gather marks by the
+---zone each says it is in. Nil for a mark kept on its own: a dropped item's picture, the quest selected. Not the
+---quest under the mouse alone, though: a hover must leave every bundle where it is and as it is.
+local function getBundleKey(mark, selectedQuestId)
+    if mark.kind ~= "giver" or mark.itemIcon or isSelectedGiver(mark, selectedQuestId) then
         return nil
     end
-    return mark.isLowLevel and "low" or "normal"
+    local zoneId = mark.zoneId or 0
+    local dungeon = mark.zoneId and ns.Database.getDungeon(zoneId)
+    if dungeon then
+        zoneId = dungeon.areaId
+    elseif mark.zoneId then
+        zoneId = ns.Database.getParentZoneId(zoneId) or zoneId
+    end
+    return zoneId * 2 + (mark.isLowLevel and 1 or 0)
 end
 
 ---@return table? bundle The bundle so far near this mark and of its key
-local function findBundle(bundles, mark, key, apart)
+local function findBundle(bundles, mark, key, apartX, apartY)
     for _, bundle in ipairs(bundles) do
-        if bundle.key == key and math.abs(bundle.x - mark.x) <= apart and math.abs(bundle.y - mark.y) <= apart then
+        if bundle.key == key and math.abs(bundle.x - mark.x) <= apartX and math.abs(bundle.y - mark.y) <= apartY then
             return bundle
         end
     end
     return nil
 end
 
----@return MapMark mark One mark for a bundle of several: in the middle of them, counting and listing their quests,
----lowest first; headed by how many there are
-local function makeBundleMark(members)
-    local quests = {}
-    local x, y = 0, 0
+---A quest of a bundle listed, once: one that starts at two places close together has a mark at each.
+local function addBundleQuest(quests, isListed, questId, line, level)
+    if questId and not isListed[questId] then
+        isListed[questId] = true
+        quests[#quests + 1] = { questId = questId, line = line or "", level = level or 0 }
+    end
+end
+
+local function isBundleQuestFirst(first, second)
+    if first.level ~= second.level then
+        return first.level < second.level
+    end
+    return first.questId < second.questId
+end
+
+---@return table[] quests The quests of a bundle's marks ({ questId, line, level }), each once, lowest first
+local function listBundleQuests(members)
+    local quests, isListed = {}, {}
     for _, member in ipairs(members) do
-        x, y = x + member.x, y + member.y
-        local questIds = member.questIds or { member.questId }
-        for index, line in ipairs(getQuestLines(member)) do
-            quests[#quests + 1] = { questId = questIds[index], line = line, level = tonumber(line:match("^%[(%d+)%]")) }
+        local questIds = member.questIds
+        if questIds then
+            -- (a giver's shared mark: its name heads its lines, then a line for each quest)
+            for index = 1, #questIds do
+                local level = member.levels and member.levels[index]
+                addBundleQuest(quests, isListed, questIds[index], member.lines[index + 1], level)
+            end
+        else
+            local line = (member.lines[1] or ""):gsub(" %- .*$", "") -- (without its giver's name)
+            addBundleQuest(quests, isListed, member.questId, line, member.level)
         end
     end
-    table.sort(quests, function(first, second)
-        if (first.level or 0) ~= (second.level or 0) then
-            return (first.level or 0) < (second.level or 0)
-        end
-        return first.questId < second.questId
-    end)
+    table.sort(quests, isBundleQuestFirst)
+    return quests
+end
+
+---@return MapMark? mark One mark for a bundle of several: in the middle of them, counting and listing their quests,
+---lowest first; headed by how many there are. The quest under the mouse, when it is one of them, lights the bundle
+---and gives it where it starts. Nil when the marks are all one quest's: they stay as they are.
+local function makeBundleMark(members)
+    local quests = listBundleQuests(members)
+    if #quests < 2 then
+        return nil
+    end
     local lead = members[1]
-    local heading = ns.Lp(#quests, "%d quest to pick up", "%d quests to pick up")
     local mark = {
         kind = "giver",
-        x = x / #members,
-        y = y / #members,
+        x = 0,
+        y = 0,
         questId = quests[1].questId,
         isFocused = false,
         zoneId = lead.zoneId,
@@ -2442,26 +2503,33 @@ local function makeBundleMark(members)
         isRepeatable = true,
         isBundle = true,
         questIds = {},
-        lines = { heading },
+        lines = { ns.Lp(#quests, "%d quest to pick up", "%d quests to pick up") },
     }
     for index, quest in ipairs(quests) do
         mark.questIds[index], mark.lines[index + 1] = quest.questId, quest.line
     end
     for _, member in ipairs(members) do
+        mark.x, mark.y = mark.x + member.x / #members, mark.y + member.y / #members
         mark.isRepeatable = mark.isRepeatable and member.isRepeatable == true
+        if member.isFocused and not mark.isFocused then
+            mark.isFocused, mark.questId = true, member.questId
+            mark.labels, mark.points = member.labels, member.points
+        end
     end
     return mark
 end
 
 ---The "!" of quests that start close together, bundled into one mark each (a lone one stays as it is).
 ---@param givers MapMark[] The quests to pick up, merged per giver (MapMarks.mergeGivers)
----@param apart number How near they stand to share a bundle: a share of the map's width and of its height
+---@param apart number How near they stand to share a bundle: a share of the map's width
+---@param apartDown number? And of its height (the same share when not given)
+---@param selectedQuestId number? The quest selected to pick up, whose mark stays on its own
 ---@return MapMark[] marks
-function MapMarks.bundleGivers(givers, apart)
+function MapMarks.bundleGivers(givers, apart, apartDown, selectedQuestId)
     local bundles, order = {}, {}
     for _, mark in ipairs(givers) do
-        local key = getBundleKey(mark)
-        local bundle = key and findBundle(bundles, mark, key, apart)
+        local key = getBundleKey(mark, selectedQuestId)
+        local bundle = key and findBundle(bundles, mark, key, apart, apartDown or apart)
         if bundle then
             bundle.members[#bundle.members + 1] = mark
         else
@@ -2474,7 +2542,14 @@ function MapMarks.bundleGivers(givers, apart)
     end
     local marks = {}
     for _, entry in ipairs(order) do
-        marks[#marks + 1] = #entry.members == 1 and entry.members[1] or makeBundleMark(entry.members)
+        local bundleMark = #entry.members > 1 and makeBundleMark(entry.members)
+        if bundleMark then
+            marks[#marks + 1] = bundleMark
+        else
+            for _, member in ipairs(entry.members) do
+                marks[#marks + 1] = member
+            end
+        end
     end
     return marks
 end
@@ -2713,9 +2788,11 @@ end
 ---back (Spoilers), only what the player chose to see.
 ---@param isPeekIgnored boolean? Not the world map (the minimap, the zone map): Alt held over the world map shows
 ---everything there alone
----@param bundleApart number? How near quests to pick up stand to share a bundle (MapMarks.getBundleApart); nil: none
+---@param bundleApart number? How near quests to pick up stand to share a bundle, as a share of the map's width
+---(MapMarks.getBundleApart); nil: none
+---@param bundleApartDown number? And of its height (the same share when not given)
 ---@return MapMark[] marks
-function MapMarks.compose(mapId, isPeekIgnored, bundleApart)
+function MapMarks.compose(mapId, isPeekIgnored, bundleApart, bundleApartDown)
     local spoilers = MapMarks.getSpoilers(isPeekIgnored) -- (asked once: nil in Guide)
     local marks = {}
     local player = ns.Model.getPlayer()
@@ -2740,7 +2817,7 @@ function MapMarks.compose(mapId, isPeekIgnored, bundleApart)
             addQuestMarks(marks, entry, mapId, false, numbers[questId], spoilers)
         end
     end
-    addGiverMarks(marks, mapId, spoilers, bundleApart)
+    addGiverMarks(marks, mapId, spoilers, bundleApart, bundleApartDown)
     addTurnInPreview(marks, mapId, spoilers)
     if focusedEntry then
         addQuestMarks(marks, focusedEntry, mapId, true, numbers[focusedQuestId], spoilers)

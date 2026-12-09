@@ -3692,12 +3692,16 @@ test("bundled quests to pick up: close ones share one counted mark, low-level an
     local marks = ns.MapMarks.bundleGivers({
         giver(1, 0.300, 0.300, 12),
         giver(2, 0.310, 0.305, 10),
-        giver(3, 0.305, 0.290, 11, { questIds = { 3, 4 }, lines = { "Someone", "[11] Quest 3", "[13] Quest 4" } }),
+        giver(3, 0.305, 0.290, 11, {
+            questIds = { 3, 4 },
+            levels = { 11, 13 },
+            lines = { "Someone", "[11] Quest 3", "[13] Quest 4" },
+        }),
         giver(5, 0.302, 0.302, 4, { isLowLevel = true }),
         giver(6, 0.300, 0.300, 12, { itemIcon = 134939 }),
         giver(7, 0.300, 0.300, 12, { isFocused = true }),
         giver(8, 0.600, 0.600, 12),
-    }, 0.02)
+    }, 0.02, 0.02, 7)
     expectEqual(#marks, 5, "the camp's three one bundle; low-level, item, selected and far apart")
     local bundle = marks[1]
     expectEqual(bundle.isBundle, true, "a bundle")
@@ -3706,6 +3710,95 @@ test("bundled quests to pick up: close ones share one counted mark, low-level an
     expectEqual(bundle.lines[2], "[10] Quest 2", "each quest's line, no giver named")
     expectEqual(math.abs(bundle.x - 0.305) < 0.001, true, "in the middle of them")
     expectEqual(marks[5].questId, 8, "a lone mark stays as it is")
+end)
+
+test("a bundle lists each quest once, keeps to one zone, and reaches as far down the screen as across", function()
+    local ns = createAddon()
+    addDungeon()
+    local function giver(questId, x, y, zoneId)
+        local line = string.format("[10] Quest %d - Someone", questId)
+        return { kind = "giver", questId = questId, x = x, y = y, level = 10, zoneId = zoneId, lines = { line } }
+    end
+    local function describe(marks)
+        local parts = {}
+        for index, mark in ipairs(marks) do
+            parts[index] = table.concat(mark.questIds or { mark.questId }, "+")
+        end
+        return table.concat(parts, " ")
+    end
+    -- A quest that starts at two places close together has a mark at each
+    local twice =
+        ns.MapMarks.bundleGivers({ giver(1, 0.30, 0.30, 12), giver(1, 0.31, 0.30, 12), giver(2, 0.30, 0.31, 12) }, 0.02)
+    expectEqual(describe(twice), "1+2", "listed once")
+    expectEqual(twice[1].lines[1], "2 quests to pick up", "and counted once")
+    expectEqual(#twice[1].lines, 3, "a line each")
+    local alone = ns.MapMarks.bundleGivers({ giver(1, 0.30, 0.30, 12), giver(1, 0.31, 0.30, 12) }, 0.02)
+    expectEqual(describe(alone), "1 1", "one quest's two marks alone: no bundle of one, they stay as they are")
+    -- Marks of two zones, or of a dungeon and the land round its entrance: each bundles with its own
+    local dungeonZoneId, wingZoneId = 209, 2090 -- (Shadowfang Keep, and an area inside it)
+    local mixed = ns.MapMarks.bundleGivers({
+        giver(1, 0.30, 0.30, 12),
+        giver(2, 0.30, 0.30, dungeonZoneId),
+        giver(3, 0.30, 0.30, 12),
+        giver(4, 0.30, 0.30, 40),
+        giver(5, 0.30, 0.30, wingZoneId),
+    }, 0.02)
+    expectEqual(describe(mixed), "1+3 2+5 4", "the zone's, the dungeon's (an area inside it too), the next zone's")
+    expectEqual(mixed[2].zoneId, dungeonZoneId, "the dungeon's bundle says it is the dungeon's")
+    -- A map is wider than high: the reach is given for each way
+    local wide = ns.MapMarks.bundleGivers({ giver(1, 0.30, 0.30, 12), giver(2, 0.30, 0.325, 12) }, 0.02, 0.03)
+    expectEqual(describe(wide), "1+2", "within the reach down")
+    local narrow = ns.MapMarks.bundleGivers({ giver(1, 0.30, 0.30, 12), giver(2, 0.325, 0.30, 12) }, 0.02, 0.03)
+    expectEqual(describe(narrow), "1 2", "beyond the reach across")
+    ns.settings.shouldBundleGivers = true
+    local apart, apartDown = ns.MapMarks.getBundleApart(nil, 1002, 668)
+    expectEqual(math.abs(apartDown - apart * 1.5) < 1e-9, true, "a map 3 wide and 2 high: the same pixels down")
+end)
+
+test("the quest under the mouse leaves its bundle where it is; the quest picked stays on its own", function()
+    local ns = createAddon()
+    local function bundle(hoveredId, selectedId)
+        local givers = {}
+        for questId = 1, 4 do
+            givers[questId] = {
+                kind = "giver",
+                questId = questId,
+                x = 0.300 + questId * 0.002,
+                y = 0.300,
+                level = 10 + questId,
+                zoneId = 12,
+                isFocused = questId == hoveredId,
+                labels = questId == hoveredId and { { text = "Start: Someone" } } or nil,
+                lines = { string.format("[%d] Quest %d - Someone", 10 + questId, questId) },
+            }
+        end
+        return ns.MapMarks.bundleGivers(givers, 0.02, 0.02, selectedId)
+    end
+    local plain = bundle(nil, nil)[1]
+    for hoveredId = 1, 4 do
+        local marks = bundle(hoveredId, nil)
+        expectEqual(#marks, 1, "still one bundle")
+        local hovered = marks[1]
+        expectEqual(hovered.x == plain.x and hovered.y == plain.y, true, "on the same spot")
+        expectEqual(table.concat(hovered.questIds, ","), table.concat(plain.questIds, ","), "of the same quests")
+        expectEqual(hovered.lines[1], plain.lines[1], "under the same count")
+        expectEqual(hovered.isFocused, true, "lit for the quest under the mouse")
+        expectEqual(hovered.questId, hoveredId, "which it stands for meanwhile")
+        expectEqual(hovered.labels[1].text, "Start: Someone", "saying where that one starts")
+    end
+    local picked = bundle(3, 3)
+    expectEqual(#picked, 2, "a quest picked: its own mark beside the bundle")
+    expectEqual(table.concat(picked[1].questIds, ","), "1,2,4", "the bundle without it")
+    expectEqual(picked[2].questId, 3, "its own mark")
+    -- Another row under the mouse meanwhile: the picked quest's mark does not fall back into the bundle
+    local other = bundle(1, 3)
+    expectEqual(table.concat(other[1].questIds, ","), "1,2,4", "the same bundle with another quest under the mouse")
+    expectEqual(other[1].x == picked[1].x, true, "on the same spot")
+    -- A giver's shared mark with the picked quest in it, led by the one under the mouse: out of the bundles too
+    local shared = { kind = "giver", questId = 5, questIds = { 5, 6 }, x = 0.3, y = 0.3, zoneId = 12, isFocused = true }
+    shared.lines = { "Someone", "[10] Quest 5", "[10] Quest 6" }
+    local lone = { kind = "giver", questId = 7, x = 0.3, y = 0.3, level = 10, zoneId = 12, lines = { "[10] Quest 7" } }
+    expectEqual(#ns.MapMarks.bundleGivers({ shared, lone }, 0.02, 0.02, 6), 2, "the picked quest's giver stays apart")
 end)
 
 test("bundles part as the map zooms in; none zoomed in fully, none with the setting off", function()
