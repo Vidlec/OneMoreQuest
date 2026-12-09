@@ -1938,14 +1938,13 @@ function MapMarks.draw(map, isZoomOnly, isSwapOnly)
     -- How near quests to pick up stand to be bundled: a distance on the screen, so it changes, in steps, with the zoom
     drawing.bundleApart, drawing.bundleApartDown =
         MapMarks.getBundleApart(map, drawing.width * drawing.scale, drawing.height * drawing.scale)
-    local composedKey = tostring(mapId)
-        .. "|"
-        .. tostring(ns.MapPins.getViewKey())
-        .. "|"
-        .. tostring(isHiddenHere)
-        .. "|"
-        .. tostring(drawing.bundleApart)
+    local viewKey = tostring(mapId) .. "|" .. tostring(ns.MapPins.getViewKey()) .. "|" .. tostring(isHiddenHere)
+    local composedKey = viewKey .. "|" .. tostring(drawing.bundleApart)
     local keptMarks = getKeptMarksStore()
+    -- A zoom across a bundle's step works the marks out again (bundles part or join), but not the kept drawing's
+    -- features: no bundle is in them, and working them out again would draw every tracked quest's places anew
+    local areFeaturesKept = isZoomOnly == true and State.drawn.composedKey ~= nil and State.drawn.viewKey == viewKey
+    State.drawn.viewKey = viewKey
     local marks = getKeptMarks(composedKey, keptMarks, isZoomOnly, isSwapOnly)
     isZoomOnly = marks ~= nil
     marks = marks or composeMarks(drawing, composedKey, keptMarks)
@@ -1971,7 +1970,7 @@ function MapMarks.draw(map, isZoomOnly, isSwapOnly)
     drawing.featureByQuest = {}
     local features
     if drawing.isKept then
-        features, isZoomOnly = composeKeptFeatures(drawing, isZoomOnly, drawing.featureByQuest)
+        features, isZoomOnly = composeKeptFeatures(drawing, isZoomOnly or areFeaturesKept, drawing.featureByQuest)
     end
     local pinnedButtons = drawMarks(drawing, order, marksBefore, markRects, pinRects)
     drawQuestPlaces(drawing, drawing.places.list, markRects, features, isZoomOnly)

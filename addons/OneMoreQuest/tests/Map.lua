@@ -3679,6 +3679,43 @@ test("with the kept drawing chosen, the map's drawing still draws in every look,
     expectEqual(ns.MapMarks.getDrawn(WorldMapFrame).isPinned, false, "the other drawing chosen again: as before")
 end)
 
+test("a zoom across a bundle's step works the marks out again, not the kept drawing's features", function()
+    local ns, state = createAddon()
+    setQuest(state, 201, false, { killObjective(5, 12) })
+    ns.Tracker.create()
+    ns.MapPins.create()
+    ns.MapMarksWorld.isForced = true
+    ns.settings.shouldBundleGivers = true
+    local savedZoom, savedCompose = WorldMapFrame.GetCanvasZoomPercent, ns.MapMarks.composeFeatures
+    local zoom, composedCount = 0, 0
+    WorldMapFrame.GetCanvasZoomPercent = function()
+        return zoom
+    end
+    ns.MapMarks.composeFeatures = function(...)
+        composedCount = composedCount + 1
+        return savedCompose(...)
+    end
+    local isFine, problem = pcall(function()
+        ns.MapMarks.draw(WorldMapFrame)
+        local drawn = ns.MapMarksState.drawn
+        local firstKey, firstMarks = drawn.composedKey, drawn.composed
+        expectEqual(composedCount, 1, "drawn for a change: the features worked out")
+        ns.MapMarks.draw(WorldMapFrame, true)
+        expectEqual(drawn.composed, firstMarks, "a zoom within a step: the marks as they were")
+        zoom = 1 -- (zoomed in fully: no bundles any more)
+        ns.MapMarks.draw(WorldMapFrame, true)
+        expectEqual(drawn.composedKey ~= firstKey and drawn.composed ~= firstMarks, true, "the marks worked out again")
+        expectEqual(composedCount, 1, "the features kept: no bundle is in them")
+        ns.MapMarks.draw(WorldMapFrame)
+        expectEqual(composedCount, 2, "drawn for a change again: worked out anew")
+    end)
+    WorldMapFrame.GetCanvasZoomPercent, ns.MapMarks.composeFeatures = savedZoom, savedCompose
+    ns.MapMarksWorld.isForced = nil
+    if not isFine then
+        error(problem, 0)
+    end
+end)
+
 test("bundled quests to pick up: close ones share one counted mark, low-level and item marks apart", function()
     local ns = createAddon()
     local function giver(questId, x, y, level, extra)
