@@ -2,6 +2,12 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.21.2
+
+**Fixed**
+
+- A quest whose only line repeats what it asks (The Gordunni Scroll: "Bring the Gordunni Scroll to Rok Orhan in Camp Mojache.") no longer puts a "?" on a party member's face: there is nothing to count, so a member who has it shows as ready to turn in, and the line no longer stands in their tooltip with a "?" for a count.
+
 ## 0.21.1
 
 **New**

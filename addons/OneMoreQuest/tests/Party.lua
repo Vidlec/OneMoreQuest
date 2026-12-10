@@ -221,6 +221,49 @@ test("a member on a quest with nothing to count is ready or not yet", function()
     expectEqual(ns.Party.getReadiness(member({ false }), false), "?", "a count unknown")
 end)
 
+test("a row that only repeats what the quest asks is nothing to count: the member is ready, not unknown", function()
+    local ns, state = createAddon()
+    installGroup(state)
+    -- The game lists the quest's own words as its one row; the database has nothing to count for it
+    local words = { text = "Wait for the envoy to finish.", type = "log", finished = false, numFulfilled = 0 }
+    words.numRequired = 1
+    setQuest(state, 605, true, { words })
+    state.partyMembers.party1.questIds = { [605] = true }
+    local objectives = ns.QuestState.getQuest(605).objectives
+    expectEqual(objectives[1].isWordsOnly, true, "the row is the quest's own words")
+    local mira = ns.Party.getProgress(605, objectives, false)[1]
+    expectEqual(mira.share, 1, "on it with nothing to count: ready to hand in, with no addon")
+    -- Said by its caller to be an event (an escort): the words give no word on whether she has done it
+    expectEqual(ns.Party.getProgress(605, objectives, true)[1].share, nil, "said to be an event: unknown for her")
+    local lines = {}
+    local tooltip = {
+        AddLine = function(_, text)
+            lines[#lines + 1] = text
+        end,
+        AddDoubleLine = function(_, left)
+            lines[#lines + 1] = left
+        end,
+    }
+    ns.Party.addMemberToTooltip(tooltip, mira)
+    expectEqual(table.concat(lines, "|"):find("Wait for the envoy", 1, true), nil, "no count line for the words")
+    -- The player's own quest not done yet: the words are still to bring about (a wait), so whether she has is unknown
+    state.questLog[605].isComplete = false
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, nil, "a wait not over here: unknown for her")
+    -- What her addon says of that row is kept, not thrown away
+    receive(ns, "OneMoreQuest", "1|U|605:0/1:0", "Mira Dawnfield")
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, 0, "her addon says not yet")
+    receive(ns, "OneMoreQuest", "1|U|605:1/1:1", "Mira Dawnfield")
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, 1, "and then done")
+    receive(ns, "OneMoreQuest", "1|R|605", "Mira Dawnfield")
+    -- A real objective keeps its count, unknown until told
+    setQuest(state, 301, false, { killObjective(3, 12) })
+    state.partyMembers.party1.questIds[301] = true
+    local kills = ns.QuestState.getQuest(301).objectives
+    expectEqual(kills[1].isWordsOnly, false, "a count is not words")
+    expectEqual(ns.Party.getProgress(301, kills, false)[1].share, nil, "unknown without a word from anyone")
+    removeGroup()
+end)
+
 test("a member's face ring fills with their share of the quest; hovering it gives every count", function()
     local ns = createAddon()
     local function count(fulfilled, required)
