@@ -613,11 +613,19 @@ end
 ---@param givers { markByPlace: table, places: table[] } The givers' marks so far, by place and in order
 local function addGiverQuest(givers, quest, selectedQuestId, spoilers)
     local place = quest.nearestPlace or quest.places[1]
-    if not place or (spoilers and not ns.MapMarks.isGiverPlaceShown(spoilers, quest.questId, place)) then
+    -- A quest starting in the map's fog under the pickup choice "Hints": a faint "!" on a glow near where it starts
+    -- (the same quests as on the world map and in the list: MapMarks.isGiverHinted)
+    local isHint = place ~= nil and ns.MapMarks.isGiverHinted(spoilers, quest)
+    if isHint then
+        if place.x < 0 or not ns.MapMarks.isHintPlaceShown(spoilers, quest.questId, place) then
+            return
+        end
+        place = ns.MapMarks.getHintPlace(place)
+    elseif not place or (spoilers and not ns.MapMarks.isGiverPlaceShown(spoilers, quest.questId, place)) then
         return
     end
     local line = string.format("[%d] %s", quest.level, quest.title)
-        .. (quest.starterName and (" - " .. quest.starterName) or "")
+        .. (quest.starterName and not isHint and (" - " .. quest.starterName) or "")
     local mark = givers.markByPlace[place]
     if not mark then
         mark = {
@@ -626,11 +634,13 @@ local function addGiverQuest(givers, quest, selectedQuestId, spoilers)
             isFocused = false,
             count = 0,
             questIds = {},
-            lines = {},
-            itemIcon = ns.MapMarks.getStartItemIcon(quest),
+            -- (a hint's tooltip is headed as the world map's: all a hint tells of where)
+            lines = isHint and { ns.L("Somewhere near here") } or {},
+            itemIcon = not isHint and ns.MapMarks.getStartItemIcon(quest) or nil,
             isLowLevel = true,
             isRepeatable = true,
-            isGameLook = true,
+            isGameLook = not isHint, -- (the game's own "!" would stand on the giver)
+            isHint = isHint,
         }
         givers.markByPlace[place] = mark
         givers.places[#givers.places + 1] = place
@@ -644,7 +654,7 @@ local function addGiverQuest(givers, quest, selectedQuestId, spoilers)
     -- Grey or blue only when every quest of the giver is
     mark.isLowLevel = mark.isLowLevel and quest.isLowLevel == true
     mark.isRepeatable = mark.isRepeatable and ns.Availability.isRepeatable(quest.questId)
-    mark.questIds[mark.count], mark.lines[mark.count] = quest.questId, line
+    mark.questIds[mark.count], mark.lines[#mark.lines + 1] = quest.questId, line
 end
 
 ---The givers' marks placed: a giver standing there has the game's own "!" once the server has sent them (as a
@@ -695,7 +705,8 @@ local function addGivers(choosing)
             and not quest.isHandedInHere
             and (not spoilers or ns.MapMarks.isGiverQuestShown(spoilers, quest.questId))
         if isOffered then
-            if quest.questId == selectedQuestId then
+            -- (a hint's giver, walk and spawns are not to be shown: Spoilers, pickup "Hints")
+            if quest.questId == selectedQuestId and not ns.MapMarks.isGiverHinted(spoilers, quest) then
                 addSelectedPatrols(choosing, quest.questId, isPatrolDrawn)
                 addSelectedStart(choosing, quest)
             end

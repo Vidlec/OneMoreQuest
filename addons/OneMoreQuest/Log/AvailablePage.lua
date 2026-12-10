@@ -186,7 +186,21 @@ do
 
     ---A quest that starts from an item: loot it (where it drops) or use it from the bags, then accept the quest.
     ---@return table[] steps
+    ---A quest starting in land not explored yet (Spoilers, pickup "Hints"): where its hint stands, and no more.
+    ---@return table step
+    local function composeHintedStep(quest)
+        return {
+            title = ns.L("Find who gives it"),
+            lines = {
+                quest.hintZoneName and ns.L("Somewhere in %s", quest.hintZoneName) or ns.L("Somewhere near here"),
+            },
+        }
+    end
+
     local function composeItemStartSteps(quest, view, place)
+        if quest.isPickupHinted then
+            return { composeHintedStep(quest) } -- (what drops it, and where, is the hint's to keep back)
+        end
         local source, sourceText = composeItemSource(quest, view)
         local sourcePlace = not quest.isHandedInHere and place or nil
         local isInInstance = quest.isHandedInHere or (sourcePlace and sourcePlace.x < 0)
@@ -221,6 +235,9 @@ do
     ---@return table step
     local function composeGiverStep(quest, place)
         local isObject = quest.startType == "object"
+        if quest.isPickupHinted then
+            return composeHintedStep(quest)
+        end
         return {
             title = quest.starterName and ns.L(isObject and "Use %s" or "Talk to %s", quest.starterName)
                 or ns.L(isObject and "Use the quest giver" or "Talk to the quest giver"),

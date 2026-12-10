@@ -338,7 +338,7 @@ local SPOILER_WORDS = {
     pickup = {
         label = "Quests to pick up",
         note = 'The Available tab, "!" on the map and the minimap.',
-        choices = { all = "All", met = "Givers you met", none = "None" },
+        choices = { all = "All", hints = "Hints", met = "Givers you met", none = "None" },
     },
     objectives = {
         label = "Where objectives are",

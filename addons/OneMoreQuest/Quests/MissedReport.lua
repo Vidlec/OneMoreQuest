@@ -11,7 +11,7 @@ local reportFrame
 ---@return boolean isHeldBack The player's Spoilers choice keeps quests to pick up back (Explorer, Purist): the report
 ---names quests they never knew of, so it waits until they name them all again
 local function isHeldBack()
-    return ns.Spoilers.isActive() and ns.Spoilers.getChoice("pickup") ~= "all"
+    return not ns.Spoilers.isEveryPickupNamed()
 end
 
 ---A window with the report, selected, ready to copy into a bug report.

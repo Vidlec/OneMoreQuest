@@ -149,6 +149,7 @@ ns.Locale.add("cs", {
     ["Hide quests to pick up"] = "Skrýt questy k přijetí",
     ['The "!" of quest givers on this map; the minimap keeps them.'] = '"!" zadavatelů questů na této mapě; minimapa je ponechá.',
     ["Somewhere here"] = "Někde tady",
+    ["Somewhere near here"] = "Někde poblíž",
     ["Found by you"] = "Našel jsi sám",
     ["Dropped by %s"] = "Padá z: %s",
 })

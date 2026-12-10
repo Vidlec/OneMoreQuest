@@ -141,6 +141,7 @@ ns.Locale.add("ko", {
     ["Hide quests to pick up"] = "수락 가능 퀘스트 숨기기",
     ['The "!" of quest givers on this map; the minimap keeps them.'] = '이 지도의 퀘스트 NPC "!" 표시입니다. 미니맵에는 그대로 남습니다.',
     ["Somewhere here"] = "이 근처 어딘가",
+    ["Somewhere near here"] = "이 근처 어딘가쯤",
     ["Found by you"] = "직접 찾은 곳",
     ["Dropped by %s"] = "드랍: %s",
 })

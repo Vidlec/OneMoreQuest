@@ -951,6 +951,19 @@ function Database.isZoneMap(uiMapId)
     return not (info and info.mapType and info.mapType < zoneType)
 end
 
+---@return boolean? hasFog The game draws fog over the map's unexplored land (the map's ShowOverlays flag, as its own
+---map table sets it): every zone's map has it, a city's and a battleground's have not. Nil where the game does not
+---say.
+function Database.hasMapFog(uiMapId)
+    local info = uiMapId and C_Map and C_Map.GetMapInfo and Database.getMapInfo(uiMapId)
+    local flags = info and info.flags
+    if type(flags) ~= "number" then
+        return nil
+    end
+    local showOverlays = Enum and Enum.UIMapFlag and Enum.UIMapFlag.ShowOverlays or 2
+    return flags % (showOverlays * 2) >= showOverlays -- (the flag's bit is set)
+end
+
 function Database.getAreaId(uiMapId)
     return getZoneMaps().areaIdByUiMapId[uiMapId]
 end

@@ -167,6 +167,10 @@ local function showAvailableQuestStart(questId)
     end
     local _, _, nearestPlace = ns.Geometry.getNearest(places, ns.Geometry.getPlayerPosition(), ns.Database.getUiMapId)
     nearestPlace = nearestPlace or places[1]
+    -- A start kept back to a hint (Spoilers, pickup "Hints"): the map slides to the hint, never to the giver
+    if ns.Spoilers.isPickupPlaceFogged(questId, nearestPlace) then
+        nearestPlace = ns.MapMarks.getHintPlace(nearestPlace)
+    end
     showPlaceOnMap(nearestPlace.mapZoneId or nearestPlace.groupZoneId, nearestPlace.x >= 0 and nearestPlace or nil)
 end
 

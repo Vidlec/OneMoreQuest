@@ -1052,13 +1052,55 @@ function List.isPickupFound(quest)
     return false
 end
 
+---@return table quest A quest to pick up as the pickup choice "Hints" tells it while it starts in the map's fog: a
+---copy with no giver's name, no distance or way, no turn-in (its NPC is often the giver), and its place where its
+---hint stands on the map (MapMarks.getHintPlace); quest.isPickupHinted, and quest.hintZoneName the zone it is in
+local function composeHintedQuest(quest, key)
+    local copy = { hintedKey = key }
+    for key, value in pairs(quest) do
+        copy[key] = value
+    end
+    local place = quest.nearestPlace or (quest.places or {})[1]
+    local hintPlace = place and place.x >= 0 and ns.MapMarks.getHintPlace(place) or nil
+    copy.starterName, copy.distance, copy.direction = nil, nil, nil
+    copy.finisherName, copy.finisherPlace = nil, nil
+    copy.nearestPlace, copy.places = hintPlace, { hintPlace }
+    copy.isPickupHinted = true
+    local zoneId = place and (place.groupZoneId or place.zoneId)
+    copy.hintZoneName = zoneId and ns.Database.getZoneName(zoneId) or nil
+    return copy
+end
+
+-- [a quest] = its hinted copy: a drawing asks for the same quests three or four times, and what is kept by a quest's
+-- places (its areas on the map) would be worked out anew for each new copy
+local hintedQuests = setmetatable({}, { __mode = "k" })
+
+---@return table quest The quest's hinted copy (composeHintedQuest), the same one while nothing found or chosen changes
+local function getHintedQuest(quest)
+    local key = ns.Spoilers.getKey()
+    local copy = hintedQuests[quest]
+    if not copy or copy.hintedKey ~= key then
+        copy = composeHintedQuest(quest, key)
+        hintedQuests[quest] = copy
+    end
+    return copy
+end
+
 ---@param choice string List.getPickupChoice(), asked once by the drawing
----@return table[] quests Those of the quests to pick up the choice lets be named; the same list when it names all
+---@return table[] quests Those of the quests to pick up the choice lets be named; the same list when it names all.
+---With "Hints" every quest is kept, those starting in land not explored yet as hints (getHintedQuest).
 function List.keepToPickUp(quests, choice)
     if choice == "all" then
         return quests
     end
     local kept = {}
+    if choice == "hints" then
+        for index, quest in ipairs(quests) do
+            -- (which are hints is Spoilers' rule, the map's too: the list names no giver the map keeps back)
+            kept[index] = ns.Spoilers.isPickupHinted(quest) and getHintedQuest(quest) or quest
+        end
+        return kept
+    end
     for _, quest in ipairs(choice == "met" and quests or {}) do
         if List.isPickupFound(quest) then
             kept[#kept + 1] = quest

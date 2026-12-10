@@ -809,7 +809,7 @@ local function createZoneDropdown()
         root:CreateRadio(ns.L("%s (you are here)", playerName), isSelected, setSelected, false)
         local zones = ns.Availability.getZones({ shouldShowLowLevel = ns.settings.shouldShowLowLevel })
         -- With quests to pick up kept back to givers met (Spoilers), a zone's count would tell what is not met yet
-        local isCounted = List.getPickupChoice() == "all"
+        local isCounted = ns.Spoilers.isEveryPickupNamed(List.getPickupChoice())
         -- A location the map turned to, with nothing to pick up there (only quests handed in, say), is not among
         -- the zones with quests: it gets a line of its own, so the dropdown still names it
         local isPickedListed = State.pickedZoneId == nil or State.pickedZoneId == player.zoneId

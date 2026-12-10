@@ -2,6 +2,16 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.21.2
+
+**New**
+
+- Hints for quests to pick up: Settings, Spoilers, Quests to pick up, Hints. Explored land shows quests to pick up as All does. Where your map is still dark, where All shows nothing, a faint "!" on a gold glow shows roughly where a quest waits, so you won't miss it, and names neither who gives it nor exactly where; the Available tab says only "Somewhere in" its zone. The Hints preset uses it. Thanks to the player who asked.
+
+**Fixed**
+
+- Spoilers that keep the map's fog (every preset but Guide) now hide quest givers in a zone you have never set foot in: such a zone counted as explored, so its "!" all showed.
+
 ## 0.21.1
 
 **New**
@@ -32,6 +42,10 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 - Linking a quest or a recipe in chat, whispering a party member and quests that need a spell no longer depend on the game's older functions being loaded.
 - A tracker moved to the left of the screen opens its tooltips to its right, toward the middle of the screen, instead of over itself. Thanks to the player who asked.
 - The missed-quests report (/omq missing) drops quests OneMoreQuest lists since an update, says which rule held each quest back and which quest data it read, which versions noted it, and where to send the report.
+
+**Fixed**
+
+- Spoilers that keep the map's fog (every preset but Guide) now hide quest givers in a zone you have never set foot in: such a zone counted as explored, so its "!" all showed.
 
 ## 0.21.0
 

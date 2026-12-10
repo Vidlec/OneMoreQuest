@@ -508,7 +508,7 @@ local function drawZonePage(group)
     local y = addTitle(PADDING, group.zoneName, subLines)
 
     -- The zone's summary counts the quests to pick up: not while the Spoilers choice names only some of them
-    local isPickupAll = List.getPickupChoice() == "all"
+    local isPickupAll = ns.Spoilers.isEveryPickupNamed(List.getPickupChoice())
     local isSpoiling = ns.Spoilers.isActive()
     local summary = ns.Availability.getZoneSummary(group.zoneId)
     if not isPickupAll then
