@@ -503,19 +503,20 @@ end
 
 -- The map's fog: what the player has explored of a zone, as the game draws it
 
-local exploredRects = {} -- [uiMapId] = { { left, top, right, bottom } in 0-100 }, or false where the game has no fog
+-- (read only where the game does not answer for the spot itself, and only for a map that has fog)
+local exploredRects = {} -- [uiMapId] = { { left, top, right, bottom } in 0-100 }, or false where the game cannot say
 local function readExplored(uiMapId)
     if not (C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures and C_Map.GetMapArtLayers) then
         return false
     end
     local layers = C_Map.GetMapArtLayers(uiMapId)
     local layer = layers and layers[1]
-    local textures = C_MapExplorationInfo.GetExploredMapTextures(uiMapId)
-    if not layer or not layer.layerWidth or layer.layerWidth == 0 or not textures then
+    if not layer or not layer.layerWidth or layer.layerWidth == 0 then
         return false
     end
+    -- No textures at all is a zone never set foot in, all fog: this once read as "no fog here" and showed everything
     local rects = {}
-    for _, texture in ipairs(textures) do
+    for _, texture in ipairs(C_MapExplorationInfo.GetExploredMapTextures(uiMapId) or {}) do
         local left = texture.offsetX / layer.layerWidth * 100
         local top = texture.offsetY / layer.layerHeight * 100
         rects[#rects + 1] = {
@@ -528,8 +529,62 @@ local function readExplored(uiMapId)
     return rects
 end
 
+-- The game's own answer for one spot, asked once a spot (a tenth of a map percent) until the fog changes:
+-- [uiMapId * SPOT_KEY_MAP + x tenths * SPOT_KEY_ROW + y tenths] = explored, or SPOT_UNANSWERED (tenths run 0 to 1000)
+local exploredSpots, exploredSpotCount = {}, 0
+local SPOT_KEY_MAP, SPOT_KEY_ROW = 1e8, 1e4
+local SPOT_CACHE_LIMIT = 20000 -- spots kept; the cache starts over past this
+local SPOT_UNANSWERED = "unanswered" -- kept for a spot the game failed on: a map's every mark would ask it again
+local spotVector -- one vector for every question (no garbage per spot)
+
+---@return boolean|string answer The game's answer for the spot: explored where it names an explored area, fog where
+---it names none, SPOT_UNANSWERED where the question itself failed
+local function readExploredSpot(uiMapId, x, y)
+    spotVector = spotVector or CreateVector2D(0, 0)
+    spotVector:SetXY(x / 100, y / 100)
+    local isFine, areaIds = pcall(C_MapExplorationInfo.GetExploredAreaIDsAtPosition, uiMapId, spotVector)
+    if not isFine then
+        return SPOT_UNANSWERED
+    end
+    return type(areaIds) == "table" and next(areaIds) ~= nil
+end
+
+---@return boolean? isExplored The game's answer for the spot (C_MapExplorationInfo.GetExploredAreaIDsAtPosition): the
+---areas explored there, none where the fog lies. Nil where the client cannot say.
+local function askExploredSpot(uiMapId, x, y)
+    local info = C_MapExplorationInfo
+    if not (info and info.GetExploredAreaIDsAtPosition and CreateVector2D) then
+        return nil
+    end
+    local key = uiMapId * SPOT_KEY_MAP + math.floor(x * 10 + 0.5) * SPOT_KEY_ROW + math.floor(y * 10 + 0.5)
+    local answer = exploredSpots[key]
+    if answer == nil then
+        answer = readExploredSpot(uiMapId, x, y)
+        if exploredSpotCount >= SPOT_CACHE_LIMIT then
+            exploredSpots, exploredSpotCount = {}, 0
+        end
+        exploredSpots[key], exploredSpotCount = answer, exploredSpotCount + 1
+    end
+    if answer == SPOT_UNANSWERED then
+        return nil
+    end
+    return answer
+end
+
+---@return boolean hasFog The game draws fog over this map. A map without fog (a city's, a battleground's) gives no
+---explored textures and names no explored area, exactly as a zone never set foot in does: only the map's own flag
+---tells them apart. A client that does not give the flag still knows the capitals.
+local function hasFog(zoneId, uiMapId)
+    local hasMapFog = ns.Database.hasMapFog(uiMapId)
+    if hasMapFog == nil then
+        return not ns.Database.isCapital(zoneId)
+    end
+    return hasMapFog
+end
+
 ---@return boolean isExplored The player has explored this spot of the zone's map (always true where the game keeps
----no fog, or with nothing held back)
+---no fog, or with nothing held back). A zone never set foot in is all fog: the game gives no explored textures for
+---it at all, which once read as "no fog here" and showed everything.
 function Spoilers.isExplored(zoneId, x, y)
     if not isActive then
         return true
@@ -538,13 +593,20 @@ function Spoilers.isExplored(zoneId, x, y)
     if not uiMapId then
         return true
     end
+    if not hasFog(zoneId, uiMapId) then
+        return true
+    end
+    local isSpotExplored = askExploredSpot(uiMapId, x, y)
+    if isSpotExplored ~= nil then
+        return isSpotExplored
+    end
     local rects = exploredRects[uiMapId]
     if rects == nil then
         rects = readExplored(uiMapId)
         exploredRects[uiMapId] = rects
     end
     if rects == false then
-        return true -- (the game keeps no fog for this map)
+        return true -- (the game cannot say what is explored of this map)
     end
     for _, rect in ipairs(rects) do
         if x >= rect[1] and x <= rect[3] and y >= rect[2] and y <= rect[4] then
@@ -585,7 +647,7 @@ end
 
 ---For the tests: the session's own memory forgotten (what is saved stays).
 function Spoilers.reset()
-    lastCounts, lastProgressAt, exploredRects = {}, {}, {}
+    lastCounts, lastProgressAt, exploredRects, exploredSpots, exploredSpotCount = {}, {}, {}, {}, 0
     zoneEnteredAt, enteredZoneId = 0, nil
     cachedMemory = nil
     readChoices()
@@ -631,7 +693,7 @@ ns.registerModule({
         PLAYER_ENTERING_WORLD = lookAtInstance,
         ZONE_CHANGED_NEW_AREA = lookAtInstance,
         MAP_EXPLORATION_UPDATED = function()
-            exploredRects = {}
+            exploredRects, exploredSpots, exploredSpotCount = {}, {}, 0
             remembered()
         end,
     },
