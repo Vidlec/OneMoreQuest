@@ -553,7 +553,7 @@ ns.Locale.add("ko", {
     ["Not in use now."] = "지금은 사용하지 않습니다.",
     ["Its Unlock map setting is off, so the map stays where the game puts it."] = "해당 애드온의 Unlock map 설정이 꺼져 있어 지도가 게임 기본 위치에 머뭅니다.",
     ["Needs Spoken Quests, its quest recordings, enabled too."] = "퀘스트 녹음 애드온인 Spoken Quests도 켜져 있어야 합니다.",
-    ["Questie is on here and talks for itself."] = "Questie가 켜져 있어 직접 알립니다.",
+    ["Questie is on here and talks for itself: OneMoreQuest only reads what its players send."] = "Questie가 켜져 있어 직접 알립니다. OneMoreQuest는 Questie 사용자가 보낸 내용을 읽기만 합니다.",
     ["Its addon is not enabled. It switches on by itself once you enable the addon."] = "해당 애드온이 꺼져 있습니다. 애드온을 켜면 자동으로 켜집니다.",
     ["Stopped after errors. Switch it on to try again."] = "오류로 중지되었습니다. 다시 켜면 재시도합니다.",
     ["Always on: OneMoreQuest is built on it."] = "항상 켜짐: OneMoreQuest의 기반입니다.",

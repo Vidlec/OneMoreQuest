@@ -585,7 +585,7 @@ ns.Locale.add("cs", {
     ["Not in use now."] = "Teď se nepoužívá.",
     ["Its Unlock map setting is off, so the map stays where the game puts it."] = "Jeho nastavení Unlock map je vypnuté, takže mapa zůstává tam, kam ji dá hra.",
     ["Needs Spoken Quests, its quest recordings, enabled too."] = "Potřebuje zapnutý i Spoken Quests, jeho nahrávky questů.",
-    ["Questie is on here and talks for itself."] = "Questie tu běží a mluví sám za sebe.",
+    ["Questie is on here and talks for itself: OneMoreQuest only reads what its players send."] = "Questie tu běží a mluví sám za sebe: OneMoreQuest jen čte, co jeho hráči posílají.",
     ["Its addon is not enabled. It switches on by itself once you enable the addon."] = "Její addon není zapnutý. Jakmile ho zapneš, zapne se sama.",
     ["Stopped after errors. Switch it on to try again."] = "Zastaveno po chybách. Zapni ji a zkusí to znovu.",
     ["Always on: OneMoreQuest is built on it."] = "Vždy zapnuto: OneMoreQuest na něm stojí.",

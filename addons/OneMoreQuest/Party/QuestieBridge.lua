@@ -6,7 +6,9 @@ local _, ns = ...
 -- serializer whose bytes are kept clear of the zero byte, with the long messages split in AceComm's parts.
 -- It is kept apart from this addon's own channel: should Questie change its format and anything here fail,
 -- the bridge switches itself off for the session, silently, and OneMoreQuest's own messages carry on.
--- With Questie itself running on this client, the bridge stays off: Questie talks for itself.
+-- With Questie itself running on this client, the bridge only listens: Questie talks for itself, so nothing is sent
+-- here, but what its players say of their quests is still read. Without that, their counts would come from the
+-- game's own party lines alone, which give none inside dungeons.
 --
 -- A message Questie cannot read is not dropped quietly on its side: it prints an error in that player's chat
 -- ("Error reading QuestieComm message"), once a message. So nothing is sent on a guess:
@@ -497,8 +499,12 @@ local function convertObjectives(objectives)
             count = math.max(count, math.floor(index))
         end
     end
-    -- (a quest Questie sends no objectives for, an escort: not known to be done, so not said to be)
-    local isComplete = count > 0
+    -- A quest Questie sends no objectives for (a letter to deliver, an escort) is not told to be done or not: Questie's
+    -- message has no word for the whole quest, so nothing is said of it here either (nil, which is not "not yet")
+    local isComplete
+    if count > 0 then
+        isComplete = true
+    end
     for index = 1, count do
         local objective = type(objectives[index]) == "table" and objectives[index] or {}
         local fulfilled, required = tonumber(objective.ful) or 0, tonumber(objective.req) or 0
@@ -540,7 +546,14 @@ local function isQuestieRunning()
     return ns.isAddOnLoaded("Questie")
 end
 
-local function isActive()
+---@return boolean isListening Questie's messages are read: beside Questie itself too, as its members' counts are
+---no less true for it
+local function isListening()
+    return not isBroken
+end
+
+---@return boolean isTalking Messages go out in Questie's format: never beside Questie itself, which sends its own
+local function isTalking()
     return not isBroken and not isQuestieRunning()
 end
 
@@ -597,7 +610,7 @@ function QuestieBridge.canSend(packetId, target)
 end
 
 local function send(packet, channel, target)
-    if not channel or not isActive() or not isSharing() or not QuestieBridge.canSend(packet.msgId, target) then
+    if not channel or not isTalking() or not isSharing() or not QuestieBridge.canSend(packet.msgId, target) then
         return
     end
     local isSuccess = pcall(function()
@@ -637,7 +650,7 @@ end
 
 ---One quest's counts, to the Questie players of the group.
 function QuestieBridge.sendQuest(questId, channel)
-    if not isActive() then
+    if not isTalking() then
         return
     end
     if not QuestieBridge.canSend(PACKET_QUEST_UPDATE) then
@@ -672,7 +685,7 @@ end
 ---The whole log, in blocks that each fit one message, as Questie sends it: its flat list.
 ---@param target string? A player to whisper it to, else the whole group
 function QuestieBridge.sendLog(channel, target)
-    if not isActive() or not isSharing() or not QuestieBridge.canSend(PACKET_FULL_LOG_FLAT, target) then
+    if not isTalking() or not isSharing() or not QuestieBridge.canSend(PACKET_FULL_LOG_FLAT, target) then
         return
     end
     local isSuccess = pcall(function()
@@ -807,7 +820,7 @@ end
 
 ---A message on Questie's channel. Messages that keep failing to be read switch the bridge off for the session.
 function QuestieBridge.handleMessage(text, channel, sender)
-    if not isActive() or type(text) ~= "string" then
+    if not isListening() or type(text) ~= "string" then
         return
     end
     local isSuccess = pcall(readPacket, text, channel, sender)
@@ -817,15 +830,13 @@ function QuestieBridge.handleMessage(text, channel, sender)
     end
 end
 
----@return boolean isWorking The bridge is on: Questie is not running here and nothing has failed
+---@return boolean isWorking The bridge reads Questie's messages: nothing has failed
 function QuestieBridge.isWorking()
-    return isActive()
+    return isListening()
 end
 
 function QuestieBridge.create()
-    if isQuestieRunning() then
-        return
-    end
+    -- (beside Questie too, which registers the same prefix: registering it again is harmless)
     local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix or RegisterAddonMessagePrefix
     if register then
         pcall(register, PREFIX)
@@ -842,16 +853,16 @@ QuestieBridge.PREFIX = PREFIX
 QuestieBridge.getHash = getHash
 
 -- A channel of its own for the group's progress (Comms.lua), which the player may switch off: with Questie itself
--- running here it stands aside, as Questie talks for itself
+-- running here it only listens, as Questie talks for itself
 ns.Integrations.register({
     id = "OneMoreQuest:QuestieParty",
     label = "Questie (party)",
     about = "Groups mixing OneMoreQuest and Questie players see one another's quest counts, in Questie's own messages.",
-    detect = function()
-        return not isQuestieRunning()
-    end,
     getStatus = function()
-        return isQuestieRunning() and ns.L("Questie is on here and talks for itself.") or nil
+        if not isQuestieRunning() then
+            return nil
+        end
+        return ns.L("Questie is on here and talks for itself: OneMoreQuest only reads what its players send.")
     end,
     providers = {
         partySync = {

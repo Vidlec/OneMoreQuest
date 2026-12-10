@@ -54,6 +54,42 @@ test("each party member's counts are read from the game's party progress, by obj
     C_TooltipInfo = nil
 end)
 
+test("a member who has done every objective gets one row for the whole quest: each count reads done", function()
+    local ns, state = createAddon()
+    setQuest(state, 301, false, { killObjective(0, 12), itemObjective(1, 4) })
+    state.partyMembers.party1 = { name = "Mira Dawnfield", questIds = { [301] = true } }
+    state.partyMembers.party2 = { name = "Tor", questIds = { [301] = true } }
+    QUEST_PROGRESS_TOOLTIP_QUEST_READY_FOR_TURN_IN = "Ready for turn-in"
+    local lines = {
+        { leftText = "Mira Dawnfield" },
+        { leftText = " - Finished", completed = true }, -- marked by the game, whatever its words
+        { leftText = "Tor" },
+        { leftText = " - Ready for turn-in" }, -- or known by the game's own words for it
+    }
+    C_TooltipInfo = {
+        GetQuestPartyProgress = function()
+            return { lines = lines }
+        end,
+    }
+    local objectives = ns.QuestState.getQuest(301).objectives
+    local members = ns.Party.getProgress(301, objectives)
+    local mira, tor = members[1], members[2]
+    expectEqual(mira.counts[1].fulfilled, 12, "every bandit, as the quest asks")
+    expectEqual(mira.counts[2].isDone, true, "and every fang")
+    expectEqual(mira.share, 1, "Mira is ready, not unknown")
+    expectEqual(tor.share, 1, "Tor too, by the game's words")
+    -- A row that says neither leaves the counts unknown: "On quest" is not "done"
+    lines[2] = { leftText = " - On quest" }
+    expectEqual(ns.Party.getProgress(301, objectives)[1].share, nil, "on the quest, how far unknown")
+    -- Beside an objective's own row, a completed row is one more objective, worded otherwise: not the whole quest
+    lines[2] = { leftText = " - 4/12 Roadside Bandit slain" }
+    lines[3], lines[4], lines[5] = { leftText = " - Finished", completed = true }, lines[3], lines[4]
+    mira = ns.Party.getProgress(301, objectives)[1]
+    expectEqual(mira.counts[1].fulfilled, 4, "her own count stays")
+    expectEqual(mira.counts[2], false, "the fangs stay unknown")
+    C_TooltipInfo, QUEST_PROGRESS_TOOLTIP_QUEST_READY_FOR_TURN_IN = nil, nil
+end)
+
 test("a quest's row offers to share it only when a party member could take it", function()
     local ns, state = createAddon()
     setQuest(state, 301, false, { killObjective(0, 12) })
@@ -208,6 +244,11 @@ test("a member on a quest with nothing to count is ready or not yet", function()
         "not yet",
         "their addon says not yet"
     )
+    -- Questie says nothing of a quest without objectives: as with no addon at all
+    local untold = { objectives = {} }
+    expectEqual(ns.Party.getReadiness(member({}, untold), false), "ready", "a letter to deliver: ready to hand in")
+    expectEqual(ns.Party.getReadiness(member({}, untold), true), "?", "an escort Questie tells nothing of")
+    expectEqual(ns.Party.getShare(member({}, untold), false), 1, "and the face's ring is full")
     expectEqual(
         ns.Party.getReadiness(member({ { fulfilled = 7, required = 7, isDone = true } }), false),
         "ready",
@@ -219,6 +260,54 @@ test("a member on a quest with nothing to count is ready or not yet", function()
         "a count to go"
     )
     expectEqual(ns.Party.getReadiness(member({ false }), false), "?", "a count unknown")
+end)
+
+test("a row that only repeats what the quest asks is nothing to count: the member is ready, not unknown", function()
+    local ns, state = createAddon()
+    installGroup(state)
+    -- The game lists the quest's own words as its one row; the database has nothing to count for it
+    local words = { text = "Wait for the envoy to finish.", type = "log", finished = false, numFulfilled = 0 }
+    words.numRequired = 1
+    setQuest(state, 605, true, { words })
+    state.partyMembers.party1.questIds = { [605] = true }
+    local objectives = ns.QuestState.getQuest(605).objectives
+    expectEqual(objectives[1].isWordsOnly, true, "the row is the quest's own words")
+    local mira = ns.Party.getProgress(605, objectives, false)[1]
+    expectEqual(mira.share, 1, "on it with nothing to count: ready to hand in, with no addon")
+    -- Said by its caller to be an event (an escort): the words give no word on whether she has done it
+    expectEqual(ns.Party.getProgress(605, objectives, true)[1].share, nil, "said to be an event: unknown for her")
+    local lines = {}
+    local tooltip = {
+        AddLine = function(_, text)
+            lines[#lines + 1] = text
+        end,
+        AddDoubleLine = function(_, left)
+            lines[#lines + 1] = left
+        end,
+    }
+    ns.Party.addMemberToTooltip(tooltip, mira)
+    expectEqual(table.concat(lines, "|"):find("Wait for the envoy", 1, true), nil, "no count line for the words")
+    -- Her Questie's message has nothing for that row either: still ready
+    local packet = { ver = "12.18.0", msgVer = 5, msgId = 1, quest = { id = 605, objectives = {} } }
+    receive(ns, "questie", ns.QuestieBridge.serialize(packet), "Mira Dawnfield")
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, 1, "nor does her Questie's silence change it")
+    -- The player's own quest not done yet: the words are still to bring about (a wait), so whether she has is unknown
+    state.questLog[605].isComplete = false
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, nil, "a wait not over here: unknown for her")
+    -- What her addon says of that row is kept, not thrown away
+    receive(ns, "OneMoreQuest", "1|U|605:0/1:0", "Mira Dawnfield")
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, 0, "her addon says not yet")
+    receive(ns, "OneMoreQuest", "1|U|605:1/1:1", "Mira Dawnfield")
+    expectEqual(ns.Party.getProgress(605, objectives, false)[1].share, 1, "and then done")
+    receive(ns, "OneMoreQuest", "1|R|605", "Mira Dawnfield")
+    -- A real objective keeps its count, unknown until told
+    setQuest(state, 301, false, { killObjective(3, 12) })
+    state.partyMembers.party1.questIds[301] = true
+    local kills = ns.QuestState.getQuest(301).objectives
+    expectEqual(kills[1].isWordsOnly, false, "a count is not words")
+    expectEqual(ns.Party.getProgress(301, kills, false)[1].share, nil, "unknown without a word from anyone")
+    ns.QuestieBridge.reset()
+    removeGroup()
 end)
 
 test("a member's face ring fills with their share of the quest; hovering it gives every count", function()
@@ -608,14 +697,86 @@ test("broken Questie messages switch the bridge off, and this addon's own channe
         9,
         "our own messages still read"
     )
-    -- Questie itself running here talks for itself
-    ns.QuestieBridge.reset()
+    removeGroup()
+end)
+
+test("beside Questie itself the bridge reads its players' counts and sends nothing", function()
+    local ns, state = createAddon()
+    local sent = installGroup(state)
+    setQuest(state, 301, false, { killObjective(3, 12), itemObjective(1, 4) })
+    state.partyMembers.party1.questIds = { [301] = true }
     C_AddOns = {
         IsAddOnLoaded = function(name)
             return name == "Questie"
         end,
     }
-    expectEqual(ns.QuestieBridge.isWorking(), false, "the bridge stays out of Questie's way")
+    local function receiveUpdate(objectives)
+        local quest = { id = 301, objectives = objectives }
+        local packet = { ver = "12.18.0", msgVer = 5, msgId = 1, quest = quest }
+        receive(ns, "questie", ns.QuestieBridge.serialize(packet), "Mira Dawnfield")
+    end
+    -- Mira's Questie tells the group her counts: this player's Questie hears them, and so does OneMoreQuest
+    receiveUpdate({ { id = 5001, typ = "m", ful = 7, req = 12 }, { id = 7001, typ = "i", ful = 2, req = 4 } })
+    local mira = ns.Party.getProgress(301, ns.QuestState.getQuest(301).objectives)[1]
+    expectEqual(mira.counts[1] and mira.counts[1].fulfilled, 7, "her kills, from her Questie")
+    -- She finishes the quest: every objective done, as her Questie says it, not a question mark each
+    receiveUpdate({
+        { id = 5001, typ = "m", ful = 12, req = 12, fin = true },
+        { id = 7001, typ = "i", ful = 4, req = 4, fin = true },
+    })
+    mira = ns.Party.getProgress(301, ns.QuestState.getQuest(301).objectives)[1]
+    expectEqual(mira.counts[1] and mira.counts[1].isDone, true, "her kills done")
+    expectEqual(mira.counts[2] and mira.counts[2].isDone, true, "her fangs done")
+    expectEqual(mira.share, 1, "ready to hand in")
+    -- Asked for the log, and with a change of its own to tell: Questie here answers and tells, not the bridge
+    receive(ns, "questie", ns.QuestieBridge.serialize({ ver = "12.18.0", msgVer = 5, msgId = 11 }), "Mira Dawnfield")
+    ns.QuestieBridge.sendQuest(301, "PARTY")
+    ns.QuestieBridge.sendLog("PARTY")
+    local questies = 0
+    for _, message in ipairs(sent) do
+        questies = questies + (message.prefix == "questie" and 1 or 0)
+    end
+    expectEqual(questies, 0, "not a word on Questie's channel")
+    -- A quest with nothing to count, only to hand in: her Questie's message has no objectives and no word on the whole
+    setQuest(state, 302, false, {})
+    state.partyMembers.party1.questIds[302] = true
+    local delivery = { ver = "12.18.0", msgVer = 5, msgId = 1, quest = { id = 302, objectives = {} } }
+    receive(ns, "questie", ns.QuestieBridge.serialize(delivery), "Mira Dawnfield")
+    expectEqual(ns.Comms.getRemoteQuest("Mira Dawnfield", 302).isComplete, nil, "not told to be done or not")
+    mira = ns.Party.getProgress(302, {}, false)[1]
+    expectEqual(mira.share, 1, "nothing to do before the hand-in: ready")
+    ns.QuestieBridge.reset()
+    removeGroup()
+end)
+
+test("a member running both addons: Questie's silence on a quest keeps what their OneMoreQuest said of it", function()
+    local ns, state = createAddon()
+    installGroup(state)
+    setQuest(state, 302, false, {}) -- an escort: nothing to count, and the player's own not done
+    state.partyMembers.party1.questIds = { [302] = true }
+    local silent = { ver = "12.18.0", msgVer = 5, msgId = 1, quest = { id = 302, objectives = {} } }
+    local function hearQuestie()
+        receive(ns, "questie", ns.QuestieBridge.serialize(silent), "Mira Dawnfield")
+    end
+    local function getShare()
+        return ns.Party.getProgress(302, {}, true)[1].share
+    end
+    -- Her OneMoreQuest says done, then her Questie says nothing of it
+    receive(ns, "OneMoreQuest", "1|U|302::1", "Mira Dawnfield")
+    hearQuestie()
+    expectEqual(ns.Comms.getRemoteQuest("Mira Dawnfield", 302).isComplete, true, "still done")
+    expectEqual(getShare(), 1, "ready, not unknown")
+    -- The other way round: her Questie first (unknown), then her OneMoreQuest, then her Questie again
+    receive(ns, "OneMoreQuest", "1|R|302", "Mira Dawnfield")
+    hearQuestie()
+    expectEqual(getShare(), nil, "Questie alone tells nothing of an escort")
+    receive(ns, "OneMoreQuest", "1|U|302::0", "Mira Dawnfield")
+    hearQuestie()
+    expectEqual(getShare(), 0, "not yet, as her OneMoreQuest said")
+    receive(ns, "OneMoreQuest", "1|U|302::1", "Mira Dawnfield")
+    hearQuestie()
+    expectEqual(getShare(), 1, "and done once it says so")
+    ns.QuestieBridge.reset()
     removeGroup()
 end)
 
@@ -750,4 +911,160 @@ test("a crafted Questie message cannot keep the client busy", function()
     expectEqual(ns.QuestieBridge.joinMessage("\003x", "Mira Dawnfield"), nil, "too long to be Questie's: gone")
     expectEqual(os.clock() - started < 1, true, "all read in a moment")
     removeGroup()
+end)
+
+test(
+    "the game's typed party rows are read by GUID and by their numbers; a member listed there is on the quest",
+    function()
+        local ns, state = createAddon()
+        setQuest(state, 301, false, { killObjective(0, 12), itemObjective(1, 4) })
+        -- The game's own word says Mira is not on it: her row in the party progress says she is
+        state.partyMembers.party1 = { name = "Mira Dawnfield", questIds = {} }
+        state.partyMembers.party2 = { name = "Tor", questIds = {} }
+        local guids = { party1 = "Player-1-00000001", party2 = "Player-1-00000002" }
+        local savedTypes, savedGuid = Enum.TooltipDataLineType, UnitGUID
+        Enum.TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 }
+        UnitGUID = function(unit)
+            return guids[unit]
+        end
+        local lines = {
+            -- Her row's words name her realm too: she is found by her GUID
+            { type = 18, guid = guids.party1, leftText = "Mira Dawnfield-Stonemaul" },
+            { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 5, numRequired = 12 },
+            { type = 8, leftText = "Wolf Fang: 4/4" },
+            -- Somebody the group does not know: their rows are nobody's here, not Mira's
+            { type = 18, guid = "Player-1-00000099", leftText = "Somebody" },
+            { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 11, numRequired = 12 },
+        }
+        C_TooltipInfo = {
+            GetQuestPartyProgress = function()
+                return { lines = lines }
+            end,
+        }
+        local objectives = ns.QuestState.getQuest(301).objectives
+        local mira, tor = unpack(ns.Party.getProgress(301, objectives))
+        expectEqual(mira.isOnQuest, true, "listed by the game: on the quest")
+        expectEqual(mira.status.state, "has", "and her status says so")
+        expectEqual(mira.counts[1].fulfilled, 5, "the count from the row's numbers, though its words have none")
+        expectEqual(mira.counts[2].isDone, true, "the fangs from the words")
+        expectEqual(tor.isOnQuest, false, "Tor, without a row, is not on it")
+        -- In a fight the game keeps some fields secret: nothing is read, and nothing breaks
+        local savedSecret = issecretvalue
+        issecretvalue = function(value)
+            return value == "SECRET"
+        end
+        lines[2] = { type = 8, leftText = "SECRET" }
+        mira = ns.Party.getProgress(301, objectives)[1]
+        expectEqual(mira.counts[1], false, "a secret row: the count stays unknown")
+        issecretvalue = savedSecret
+        Enum.TooltipDataLineType, UnitGUID, C_TooltipInfo = savedTypes, savedGuid, nil
+    end
+)
+
+---Runs a check with the game's typed party rows faked for party1 and party2, and puts the globals back after it,
+---failed or not.
+local function withPartyRows(lines, guids, check)
+    local saved = { Enum.TooltipDataLineType, UnitGUID, C_TooltipInfo, issecretvalue }
+    Enum.TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 }
+    UnitGUID = function(unit)
+        return guids[unit]
+    end
+    C_TooltipInfo = {
+        GetQuestPartyProgress = function()
+            return { lines = lines }
+        end,
+    }
+    issecretvalue = function(value)
+        return value == "SECRET"
+    end
+    local isFine, problem = pcall(check)
+    Enum.TooltipDataLineType, UnitGUID, C_TooltipInfo, issecretvalue = saved[1], saved[2], saved[3], saved[4]
+    if not isFine then
+        error(problem, 0)
+    end
+end
+
+test("a member the game lists as not on the quest is not on it, on the page's list as in the tracker", function()
+    local ns, state = createAddon()
+    setQuest(state, 301, false, { killObjective(0, 12) })
+    state.partyMembers.party1 = { name = "Mira Dawnfield", questIds = {} }
+    state.partyMembers.party2 = { name = "Tor", questIds = {} }
+    local guids = { party1 = "Player-1-00000001", party2 = "Player-1-00000002" }
+    local savedWords = QUEST_PROGRESS_TOOLTIP_NOT_ON_QUEST
+    QUEST_PROGRESS_TOOLTIP_NOT_ON_QUEST = "|cff7f7f7fNot on quest|r"
+    local lines = {
+        { type = 18, guid = guids.party1, leftText = "Mira Dawnfield" },
+        { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 5, numRequired = 12 },
+        { type = 18, guid = guids.party2, leftText = "Tor" },
+        { leftText = "|cff7f7f7fNot on quest|r" },
+    }
+    withPartyRows(lines, guids, function()
+        -- Every view asks getMembers: the page's "on it" count and the tracker's faces then agree
+        local mira, tor = unpack(ns.Party.getMembers(301))
+        expectEqual(mira.isOnQuest, true, "listed with a count: on the quest for every view")
+        expectEqual(mira.status.state, "has", "and her status says so")
+        expectEqual(tor.isOnQuest, false, "the game says Tor is not on it: he is not")
+        expectEqual(tor.status.state ~= "has", true, "and he keeps what he is to the quest")
+        tor = ns.Party.getProgress(301, ns.QuestState.getQuest(301).objectives)[2]
+        expectEqual(tor.isOnQuest, false, "nor with the counts")
+    end)
+    QUEST_PROGRESS_TOOLTIP_NOT_ON_QUEST = savedWords
+end)
+
+test("a row kept secret in a fight costs its own count, not the other members' rows", function()
+    local ns, state = createAddon()
+    setQuest(state, 301, false, { killObjective(0, 12), itemObjective(1, 4) })
+    state.partyMembers.party1 = { name = "Mira Dawnfield", questIds = { 301 } }
+    state.partyMembers.party2 = { name = "Tor", questIds = { 301 } }
+    local guids = { party1 = "Player-1-00000001", party2 = "Player-1-00000002" }
+    local lines = {
+        { type = 18, guid = guids.party1, leftText = "Mira Dawnfield" },
+        { type = 8, leftText = "SECRET" },
+        { type = 8, leftText = "Wolf Fang: 4/4" },
+        { type = 18, guid = guids.party2, leftText = "Tor" },
+        { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 7, numRequired = 12, leftColor = "SECRET" },
+        { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 7, numRequired = 12 },
+    }
+    withPartyRows(lines, guids, function()
+        local objectives = ns.QuestState.getQuest(301).objectives
+        local mira, tor = unpack(ns.Party.getProgress(301, objectives))
+        expectEqual(mira.counts[1], false, "the secret row's count stays unknown")
+        expectEqual(mira.counts[2].isDone, true, "her next row is still read")
+        expectEqual(tor.counts[1].fulfilled, 7, "and so are the next member's (a secret colour passes its row over)")
+        -- A member's own row kept secret: whose rows follow is not known, so they are nobody's
+        lines[4] = { type = 18, guid = "SECRET", leftText = "Tor" }
+        tor = ns.Party.getProgress(301, objectives)[2]
+        expectEqual(tor.counts[1], false, "rows under a secret name are not given to the member before")
+        expectEqual(ns.Party.getProgress(301, objectives)[1].counts[1], false, "nor counted for Mira")
+    end)
+end)
+
+test("the game's party rows: a namesake, a done objective without a count, a quest all done", function()
+    local ns, state = createAddon()
+    setQuest(state, 301, false, { killObjective(0, 12), itemObjective(1, 4) })
+    -- Two members of one name, from two realms: only their GUIDs tell them apart
+    state.partyMembers.party1 = { name = "Mira", questIds = { 301 } }
+    state.partyMembers.party2 = { name = "Mira", questIds = { 301 } }
+    local guids = { party1 = "Player-1-00000001", party2 = "Player-2-00000002" }
+    local lines = {
+        { type = 18, guid = guids.party1, leftText = "Mira" },
+        { leftText = "Ready for turn-in", completed = true },
+        { type = 18, guid = guids.party2, leftText = "Mira-Stonemaul" },
+        -- An objective done, marked so by the game, with its numbers and no count in its words: that objective only
+        { type = 8, leftText = "Somewhere else", completed = true, numFulfilled = 1, numRequired = 1 },
+        -- A stranger of the same name: with every member's GUID known, their rows are nobody's
+        { type = 18, guid = "Player-9-00000099", leftText = "Mira" },
+        { type = 8, leftText = "Roadside Bandit slain", numFulfilled = 11, numRequired = 12 },
+    }
+    withPartyRows(lines, guids, function()
+        local objectives = ns.QuestState.getQuest(301).objectives
+        local first, second = unpack(ns.Party.getProgress(301, objectives))
+        expectEqual(first.counts[1].isDone and first.counts[2].isDone, true, "the first Mira's quest is all done")
+        expectEqual(second.counts[1], false, "an objective's own done row does not finish the second Mira's quest")
+        expectEqual(second.counts[2], false, "and the stranger's rows are not hers")
+        -- A one-off objective without a count: done when the game marks the row completed, whatever its colour
+        lines[4] = { type = 8, leftText = "Roadside Bandit slain", completed = true }
+        second = ns.Party.getProgress(301, objectives)[2]
+        expectEqual(second.counts[1].isDone, true, "completed, without a count or grey words: done")
+    end)
 end)
