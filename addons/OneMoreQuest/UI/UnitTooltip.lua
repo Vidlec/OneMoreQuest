@@ -172,14 +172,22 @@ local function getQuestMembers(questId)
     return members
 end
 
----Under an objective, each party member's count for it, as the game's own tooltip lists them (ours stand in for its
----lines): their name in their class's colour, then the count. A count nobody told reads "?", as in the tracker:
----the game's own rows for the quest are left out, so a member without a line would be missing from the tooltip.
-local function addPartyCounts(tooltip, line, members)
+---A quest's lines with party members on it, person by person as the game's own tooltip lists a party (ours stand in
+---for its lines): your name and your counts of what the creature gives, then each member's name in their class's
+---colour and their counts of the same. No drop chances: they are yours alone, and the solo lines tell them. A count
+---nobody told reads "?", as in the tracker: the game's own rows for the quest are left out, so a member without a
+---line would be missing from the tooltip.
+local function addPartyBlocks(tooltip, quest, members)
+    ns.Party.addOwnName(tooltip)
+    for _, line in ipairs(quest.lines) do
+        local count = { fulfilled = line.fulfilled, required = line.required, isDone = line.isDone }
+        ns.Party.addCountLine(tooltip, line.label, count)
+    end
     for _, member in ipairs(members) do
-        local count = member.counts and member.counts[line.objectiveIndex] or false
-        local red, green, blue = ns.Party.getClassColor(member.classFile)
-        tooltip:AddDoubleLine("    " .. member.name, ns.Party.formatCount(count), red, green, blue, 1, 1, 1)
+        tooltip:AddLine(member.name, ns.Party.getClassColor(member.classFile))
+        for _, line in ipairs(quest.lines) do
+            ns.Party.addCountLine(tooltip, line.label, member.counts and member.counts[line.objectiveIndex])
+        end
     end
 end
 
@@ -211,9 +219,12 @@ function UnitTooltip.addLines(tooltip, npcId)
     for _, quest in ipairs(quests) do
         ns.QuestTooltip.addTitle(tooltip, quest.title, quest.questId, TITLE_COLOR)
         local members = getQuestMembers(quest.questId)
-        for _, line in ipairs(quest.lines) do
-            addObjectiveLine(tooltip, line)
-            addPartyCounts(tooltip, line, members)
+        if #members > 0 then
+            addPartyBlocks(tooltip, quest, members)
+        else
+            for _, line in ipairs(quest.lines) do
+                addObjectiveLine(tooltip, line)
+            end
         end
     end
     tooltip:Show() -- to fit the new lines

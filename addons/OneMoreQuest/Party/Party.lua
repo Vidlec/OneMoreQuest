@@ -326,32 +326,40 @@ function Party.addMemberToTooltip(tooltip, member)
         tooltip:AddLine(ns.L("In progress, %d%%", math.floor(member.share * 100 + 0.5)), 1, 1, 1)
     end
     for index, objective in ipairs(member.objectives or {}) do
-        local count = member.counts and member.counts[index]
-        local shade = count and count.isDone and 0.6 or 1
-        tooltip:AddDoubleLine(
-            (objective.shownLabel or objective.label),
-            Party.formatCount(count),
-            shade,
-            shade,
-            shade,
-            1,
-            1,
-            1
-        )
+        Party.addCountLine(tooltip, objective.shownLabel or objective.label, member.counts and member.counts[index])
     end
 end
 
----Adds the party's progress to a tooltip as the game's own quest tooltips show it: each member's name, then
----their objectives under it, "- 4/7 Plainstrider Beak", greyed once done; a member not on the quest gets why
----beside their name.
----@param objectives { label: string, required: number }[]
-function Party.addProgressToTooltip(tooltip, questId, objectives)
-    local members = Party.getProgress(questId, objectives)
-    if #members == 0 then
-        return
-    end
-    tooltip:AddLine(" ")
-    tooltip:AddLine(ns.L("Party"), 1, 0.82, 0)
+---One objective's line in a person's block: its label on the left, greyed once done, and the count on the right
+---(Party.formatCount). Nothing stands in from the left (QuestTooltip): the name above in its class's colour heads
+---the block. An objective with no number, still to do, gets no count.
+---@param count table|false|nil The count ({ fulfilled, required, isDone }); false or nil when nobody told it ("?")
+function Party.addCountLine(tooltip, label, count)
+    local shade = count and count.isDone and 0.6 or 1
+    local text = count and count.required == 0 and not count.isDone and "" or Party.formatCount(count)
+    tooltip:AddDoubleLine(label, text, shade, shade, shade, 1, 1, 1)
+end
+
+---@return table count Your own count of an objective, in the shape the party's counts take (Party.addCountLine)
+function Party.readOwnCount(objective)
+    return {
+        fulfilled = objective.fulfilled or 0,
+        required = objective.required or 0,
+        isDone = objective.isFinished == true,
+    }
+end
+
+---Your name in your class's colour: the head of your block in a tooltip that lists the party person by person.
+function Party.addOwnName(tooltip)
+    local _, classFile = UnitClass("player")
+    tooltip:AddLine(UnitName("player") or "", getClassColor(classFile))
+end
+
+---Adds the party's blocks to a tooltip, after yours, as the game's own quest tooltips list a party: each member's
+---name in their class's colour, then their objectives under it as yours are (label, count), greyed once done; a
+---member not on the quest gets why beside their name.
+---@param members table[] The party, with their counts (Party.getProgress)
+function Party.addMembersToTooltip(tooltip, members)
     for _, member in ipairs(members) do
         local red, green, blue = getClassColor(member.classFile)
         if not member.isOnQuest then
@@ -361,12 +369,8 @@ function Party.addProgressToTooltip(tooltip, questId, objectives)
             tooltip:AddDoubleLine(member.name, word, red, green, blue, color[1], color[2], color[3])
         else
             tooltip:AddLine(member.name, red, green, blue)
-            for index, objective in ipairs(objectives) do
-                local count = member.counts[index]
-                local countText = count and (count.fulfilled .. "/" .. count.required .. " ")
-                    or "?/" .. objective.required .. " "
-                local shade = count and count.isDone and 0.6 or 1
-                tooltip:AddLine("  - " .. countText .. (objective.shownLabel or objective.label), shade, shade, shade)
+            for index, objective in ipairs(member.objectives or {}) do
+                Party.addCountLine(tooltip, objective.shownLabel or objective.label, member.counts[index])
             end
         end
     end

@@ -415,11 +415,44 @@ test("the party's counts still show with everything held back", function()
     setQuest(state, 201, false, { killObjective(5, 12) })
     receive(ns, "OneMoreQuest", "1|U|201:7/12:0", "Mira Dawnfield")
     local read = catchTooltip()
-    ns.Party.addProgressToTooltip(GameTooltip, 201, ns.QuestState.getQuest(201).objectives)
+    ns.Party.addMembersToTooltip(GameTooltip, ns.Party.getProgress(201, ns.QuestState.getQuest(201).objectives))
     expectEqual(read():find("7/12", 1, true) ~= nil, true, "their count")
     local savedAddOns = C_AddOns -- (kept for the tests after these)
     removeGroup()
     C_AddOns = savedAddOns
+end)
+
+test("in a party the tracker's tooltip lists everyone person by person, you first, without your drops", function()
+    local ns, state = createWith(nil)
+    addProfitData()
+    setQuest(state, 301, false, { killObjective(2, 12), itemObjective(1, 4) })
+    local savedAddOns = C_AddOns -- (removeGroup clears it; the tests after this one need it)
+    local entry = getEntry(ns, 301)
+    local read = catchTooltip()
+    ns.TrackerTooltip.show({ entry = entry })
+    local solo = read()
+    expectEqual(solo:find("Roadside Bandit slain = 2/12", 1, true) ~= nil, true, "solo: your count as ever")
+    expectEqual(solo:find("Silverpine Wolf = 25%", 1, true) ~= nil, true, "solo: what drops the fang, and how often")
+    installGroup(state)
+    state.partyMembers.party1.questIds = { [301] = true }
+    C_TooltipInfo = {
+        GetQuestPartyProgress = function()
+            return { lines = { { leftText = "Mira Dawnfield" }, { leftText = " - 7/12 Roadside Bandit slain" } } }
+        end,
+    }
+    read = catchTooltip()
+    ns.TrackerTooltip.show({ entry = getEntry(ns, 301) })
+    local text = read()
+    local you = "Roadside Bandit slain = |cffffffff2/12|r\nWolf Fang = |cffffffff1/4|r\n"
+    local mira = "Mira Dawnfield\nRoadside Bandit slain = |cffffffff7/12|r\nWolf Fang = |cffa0a0a0?|r\n"
+    expectEqual(text:find(you .. mira, 1, true) ~= nil, true, "your block, then Mira's, written alike")
+    expectEqual(text:find("Silverpine Wolf", 1, true), nil, "no drop lines under yours")
+    expectEqual(text:find("Olen Rusk = ", 1, true) ~= nil, true, "Olen, not on it, with why beside his name")
+    expectEqual(text:find("\nParty\n", 1, true), nil, "no Party heading")
+    C_TooltipInfo = nil
+    removeGroup()
+    C_AddOns = savedAddOns
+    removeProfitData()
 end)
 
 test(
@@ -440,14 +473,22 @@ test(
         local readTooltip = catchTooltip()
         ns.UnitTooltip.addLines(GameTooltip, 5001)
         local text = readTooltip()
-        expectEqual(text:find("Mira Dawnfield = |cffffffff7/12|r", 1, true) ~= nil, true, "Mira's bandits, under ours")
+        expectEqual(
+            text:find(
+                "Roadside Bandit slain = |cffffffff2/12|r\nMira Dawnfield\nRoadside Bandit slain = |cffffffff7/12|r",
+                1,
+                true
+            ) ~= nil,
+            true,
+            "person by person: your bandits, then Mira's under her name"
+        )
         expectEqual(text:find("Olen Rusk", 1, true), nil, "Olen, not on the quest, is not listed")
         gameLines[2] = nil -- (the game tells no count of hers, as inside a dungeon)
         readTooltip = catchTooltip()
         ns.UnitTooltip.addLines(GameTooltip, 5001)
         text = readTooltip()
         expectEqual(
-            text:find("Mira Dawnfield = |cffa0a0a0?|r", 1, true) ~= nil,
+            text:find("Mira Dawnfield\nRoadside Bandit slain = |cffa0a0a0?|r", 1, true) ~= nil,
             true,
             "a count nobody told reads ?: the game's rows are left out, so she is not dropped with them"
         )
