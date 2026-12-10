@@ -1740,10 +1740,25 @@ function Tracker.create()
     frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
     frame.header:SetSize(WIDTH, 22)
     frame.header:RegisterForDrag("LeftButton")
-    frame.header:SetScript("OnDragStart", function()
+    local function stopFollowingDrag(header)
+        header:SetScript("OnUpdate", nil)
+        ns.TrackerButtons.finishDrag()
+    end
+    frame.header:SetScript("OnHide", stopFollowingDrag)
+    frame.header:SetScript("OnDragStart", function(header)
         frame.header.wasDragged = true -- (the press ends a drag, not a click)
         if not ns.settings.isLocked then
             frame:StartMoving()
+            if ns.TrackerButtons.hasDragSlots() then
+                local elapsed = 0
+                header:SetScript("OnUpdate", function(_, seconds)
+                    elapsed = elapsed + seconds
+                    if elapsed >= 1 / 30 then
+                        elapsed = 0
+                        ns.TrackerButtons.moveSlots()
+                    end
+                end)
+            end
         end
     end)
     -- A click on the band folds the tracker to it, or unfolds it, as its arrow does
@@ -1757,7 +1772,8 @@ function Tracker.create()
         end
         Tracker.toggleFold()
     end)
-    frame.header:SetScript("OnDragStop", function()
+    frame.header:SetScript("OnDragStop", function(header)
+        stopFollowingDrag(header)
         frame:StopMovingOrSizing()
         forgetGamePlacement()
         -- The game keeps whichever point is nearest; the top is kept instead, so the tracker grows only downwards
