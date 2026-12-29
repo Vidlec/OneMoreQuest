@@ -263,30 +263,48 @@ local function toggleTracked(questId)
     ns.Tracker.queueRefresh()
 end
 
----A zone's "Track all" and "Untrack all" in a right-click menu, as the game's tracker has them on its zone
----headings: each only when it would change something.
+local function refreshTracking()
+    Log.refresh()
+    ns.Tracker.queueRefresh()
+end
+
+---Adds "Untrack all quests" to a menu only while at least one quest is tracked.
+---@return boolean isAdded Something was added
+function Log.addUntrackAllQuestsMenuItem(root)
+    local questIds = ns.QuestState.getWatchedQuestIds()
+    if #questIds == 0 then
+        return false
+    end
+    ns.Widgets.setMenuIcon(
+        root:CreateButton(ns.L("Untrack all quests"), function()
+            ns.QuestState.unwatchAll(questIds)
+            refreshTracking()
+        end),
+        "untrack"
+    )
+    return true
+end
+
+---A zone's "Track this zone" and "Untrack this zone" in a right-click menu: each only when it would change
+---something.
 ---@param questIds number[] The zone's quests in the log
 ---@return boolean isAdded Something was added (a zone with all of it tracked and none to track adds nothing)
 function Log.addTrackMenuItems(root, questIds)
     local watchedCount = ns.QuestState.countWatched(questIds or {})
-    local function refresh()
-        Log.refresh()
-        ns.Tracker.queueRefresh()
-    end
     if watchedCount < #(questIds or {}) then
         ns.Widgets.setMenuIcon(
-            root:CreateButton(ns.L("Track all"), function()
+            root:CreateButton(ns.L("Track this zone"), function()
                 ns.QuestState.watchAll(questIds)
-                refresh()
+                refreshTracking()
             end),
             "track"
         )
     end
     if watchedCount > 0 then
         ns.Widgets.setMenuIcon(
-            root:CreateButton(ns.L("Untrack all"), function()
+            root:CreateButton(ns.L("Untrack this zone"), function()
                 ns.QuestState.unwatchAll(questIds)
-                refresh()
+                refreshTracking()
             end),
             "untrack"
         )
