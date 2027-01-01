@@ -64,6 +64,7 @@ Made for **WoW: Forever**.
 - **Questie**: progress shared with Questie users in your group, and your Questie journey in the chronicle.
 - **ForeverDungeonJournal**: more dungeons and their quests.
 - **MapUtils**, **OpenMap**, **Leatrix Maps**: marks on their maps, the window moving with them.
+- **Shortest Path Forever**: its Nearby services beside the map, the quest window making way for them.
 - **Spoken**, **WowfCZ**, **Azeroth česky**: narration and Czech quest texts, on the quest page.
 - **EllesmereUI**: quest lines and icons on its nameplates.
 - **Your addon**: addon authors can join in through OneMoreQuest's API, with a guide, a contract for AI assistants

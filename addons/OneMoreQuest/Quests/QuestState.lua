@@ -751,11 +751,20 @@ function QuestState.getObjectivesText(questId)
     return english and ns.QuestText.getObjectives(questId, english) or nil
 end
 
+---An item the game has not loaded yet has no name from it: it is listed all the same, by its name in the database, and
+---asked for (Prices.requestItem), its arrival redrawing what shows it. Left out, a chain's prize was missing for good.
 ---@param rewardType string "reward" or "choice", as the game's tooltip names the two kinds
+---@return table[] items
+---@return boolean isLoading Some item's details are still to come
 local function getRewardItems(getCount, getInfo, questId, rewardType)
-    local items = {}
+    local items, isLoading = {}, false
     for index = 1, getCount and getCount(questId) or 0 do
         local name, texture, count, quality, _, itemId = getInfo(index, questId)
+        if not name or name == "" then
+            local hasId = type(itemId) == "number" and itemId > 0
+            name = hasId and ns.Prices.getItemName(itemId) or nil
+            isLoading = isLoading or not (hasId and ns.Prices.isItemMissing(itemId))
+        end
         if name then
             -- The kind, position and quest are what the game's tooltip needs to show the item
             items[#items + 1] = {
@@ -770,7 +779,7 @@ local function getRewardItems(getCount, getInfo, questId, rewardType)
             }
         end
     end
-    return items
+    return items, isLoading
 end
 
 local requestedRewardQuestIds = {} -- [questId] = true while its rewards are asked of the game, "answered" after
@@ -852,7 +861,7 @@ end
 
 ---@return { money: number, experience: number, items: table[], choices: table[], isLoading: boolean } rewards
 ---Money in copper. For a quest not in the log the game has to be asked first; until it answers, isLoading
----is set and the experience comes from the database.
+---is set and the experience comes from the database. It is set too while the game loads one of the items.
 function QuestState.getRewards(questId)
     local isLoading = false
     if not QuestState.isInLog(questId) and HaveQuestRewardData and not HaveQuestRewardData(questId) then
@@ -871,12 +880,14 @@ function QuestState.getRewards(questId)
         -- for a quest the character has outlevelled
         experience = ns.Database.getQuestExperience(questId, UnitLevel and UnitLevel("player") or nil) or 0
     end
+    local items, areItemsLoading = getRewardItems(GetNumQuestLogRewards, GetQuestLogRewardInfo, questId, "reward")
+    local choices, areChoicesLoading = getRewardItems(GetNumQuestLogChoices, GetQuestLogChoiceInfo, questId, "choice")
     return {
         money = GetQuestLogRewardMoney and GetQuestLogRewardMoney(questId) or 0,
         experience = experience,
-        items = getRewardItems(GetNumQuestLogRewards, GetQuestLogRewardInfo, questId, "reward"),
-        choices = getRewardItems(GetNumQuestLogChoices, GetQuestLogChoiceInfo, questId, "choice"),
-        isLoading = isLoading,
+        items = items,
+        choices = choices,
+        isLoading = isLoading or areItemsLoading or areChoicesLoading,
     }
 end
 

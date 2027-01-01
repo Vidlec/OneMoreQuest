@@ -380,6 +380,38 @@ test("an item the game says it does not have is worth nothing, and no estimate w
     C_Item, GetItemInfo = savedItem, savedGetItemInfo
 end)
 
+test("a reward the game has not loaded yet is listed, asked for, and waited for", function()
+    local ns, state = createAddon()
+    local savedItem, savedGetItemInfo = C_Item, GetItemInfo
+    local asked, loadedName = 0, nil
+    C_Item = setmetatable({
+        RequestLoadItemDataByID = function()
+            asked = asked + 1
+        end,
+    }, { __index = savedItem })
+    GetItemInfo = function()
+        return loadedName
+    end
+    setQuest(state, 201, false, {})
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogChoiceInfo = function()
+        return loadedName, nil, 1, nil, nil, 4244
+    end
+    local rewards = ns.QuestState.getRewards(201)
+    expectEqual(#rewards.choices == 1 and rewards.choices[1].itemId, 4244, "listed without the game's name")
+    expectEqual(rewards.isLoading, true, "and waited for")
+    ns.QuestState.getRewards(201)
+    expectEqual(asked, 1, "asked for once")
+    loadedName = "Band"
+    expectEqual(ns.Prices.handleItemLoaded(4244, true), true, "its arrival redraws")
+    rewards = ns.QuestState.getRewards(201)
+    expectEqual(rewards.choices[1].name .. " " .. tostring(rewards.isLoading), "Band false", "then by its own name")
+    GetNumQuestLogChoices, GetQuestLogChoiceInfo = nil, nil
+    C_Item, GetItemInfo = savedItem, savedGetItemInfo
+end)
+
 test("the ledger counts a node each time it is gathered, never a reopening, and fishing as no chest", function()
     local ns = createAddon()
     local clock = 1000

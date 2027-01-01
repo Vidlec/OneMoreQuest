@@ -462,6 +462,8 @@ ns.Locale.add("ko", {
     ["None"] = "없음",
     ["Thin"] = "얇게",
     ["Thick"] = "두껍게",
+    ["Sharp"] = "선명하게",
+    ["Thin, with a cleaner edge: the game's Slug lettering."] = "얇고 가장자리가 더 깔끔합니다: 게임의 Slug 글자 표시입니다.",
     ["The boldest; a little heavy at small sizes."] = "가장 뚜렷하지만, 작은 크기에서는 조금 무거워 보입니다.",
     ["Shadow"] = "그림자",
     ["Soft"] = "옅게",

@@ -33,6 +33,7 @@ local state = {
     prompts = nil, -- the prompt strip under the window
     watcher = nil, -- follows the map's focus and the right stick while the window shows in the Gamepad UI
     isHooked = false,
+    freedSticks = {}, -- [the game's frame, by name] = true while it is kept from hearing the left stick
     hasPlacedCursor = false, -- the cursor was put on the open quest's row since the window opened
     placeAfterDrawing = false, -- the next drawing puts the cursor on the open quest's row (another tab)
     drawnView = nil, -- the view of the last drawing: the cursor moves with the window to the settings and back
@@ -1391,11 +1392,54 @@ local function takeRightStick(isTaken)
     end
 end
 
+---@return boolean isCentered Neither of the game's own takers of the left stick is in the middle of a push: let go of
+---then, they would hear no more of it, and the map's cursor would drift on
+local function isGameStickCentered()
+    local cursor, listener = _G.SoftCursor, _G.inputBindingAxisListener
+    if type(cursor) == "table" and cursor.IsMoving and cursor:IsMoving() then
+        return false
+    end
+    for _, side in ipairs({ "left", "right" }) do
+        local stick = type(listener) == "table" and listener[side]
+        if type(stick) == "table" and stick.isCentered == false then
+            return false
+        end
+    end
+    return true
+end
+
+---The left stick let go of by the game's map while the window has the pad taken from it, or the character could not
+---walk: the map's focus stays on the map (takePadFromMap), and its cursor and its own stick bindings keep the stick.
+---Given back with the pad. Looked at each frame, as the game takes it again when its bindings change. Only whether the
+---two frames hear the sticks: nothing of the game's Lua is written. Never in a fight, as the other stick
+---(takeRightStick): given back as it begins (beforeCombat).
+local function freeLeftStick(isFreed)
+    if InCombatLockdown and InCombatLockdown() then
+        return
+    end
+    if isFreed and not isGameStickCentered() then
+        return -- (the next frame, once it is let go)
+    end
+    for _, name in ipairs({ "SoftCursor", "inputBindingAxisListener" }) do
+        local frame = _G[name]
+        if type(frame) == "table" and frame.EnableGamePadStick and frame.IsGamePadStickEnabled then
+            if isFreed and frame:IsGamePadStickEnabled() then
+                state.freedSticks[name] = true
+                pcall(frame.EnableGamePadStick, frame, false)
+            elseif not isFreed and state.freedSticks[name] then
+                state.freedSticks[name] = nil
+                pcall(frame.EnableGamePadStick, frame, true)
+            end
+        end
+    end
+end
+
 ---The map's own cursor out of sight while the window has the pad taken from the map (it points at nothing then).
----Only its alpha.
+---Only its alpha, and the left stick.
 local function updateSoftCursor()
     local cursor = _G.SoftCursor
     local isHidden = state.isActive and state.isTakenFromMap == true
+    freeLeftStick(isHidden)
     if type(cursor) == "table" and cursor.SetAlpha and state.isSoftCursorHidden ~= isHidden then
         state.isSoftCursorHidden = isHidden
         cursor:SetAlpha(isHidden and 0 or 1)
@@ -1626,6 +1670,7 @@ end
 ---window closed in the fight would keep the d-pad from the game till it is over); bound again after it.
 function Gamepad.beforeCombat()
     takeRightStick(false)
+    freeLeftStick(false)
     Gamepad.releasePadButtons()
     if ns.GamepadMenu then
         ns.GamepadMenu.close()

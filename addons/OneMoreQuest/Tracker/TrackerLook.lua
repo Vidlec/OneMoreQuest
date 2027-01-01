@@ -64,7 +64,8 @@ TrackerLook.FONTS = {
     },
 }
 
-local OUTLINES = { ["none"] = "", ["thin"] = "OUTLINE", ["thick"] = "THICKOUTLINE" }
+-- ("slug": drawn from the letters' own shapes, as the game draws its encounter warnings, so its edge is sharp)
+local OUTLINES = { ["none"] = "", ["thin"] = "OUTLINE", ["thick"] = "THICKOUTLINE", ["slug"] = "OUTLINE, SLUG" }
 local SHADOWS = { ["off"] = { 0, 0, 0 }, ["soft"] = { 1, -1, 0.85 }, ["strong"] = { 2, -2, 1 } } -- offset x, y, darkness
 -- Each kind of line: the game's font it was drawn in, and the size setting it follows
 local ROLES = {
@@ -137,6 +138,14 @@ local function getKey()
     }, ":")
 end
 
+---Sets a font object's letters; with the plain thin outline where the client refuses the flags (one without Slug).
+local function setLetters(font, file, size, flags)
+    local isSet = pcall(font.SetFont, font, file, size, flags)
+    if not isSet or not font:GetFont() then
+        font:SetFont(file, size, OUTLINES.thin)
+    end
+end
+
 ---Sets the tracker's font objects from the settings, when they changed since the last time.
 function TrackerLook.apply()
     local key = getKey()
@@ -164,7 +173,7 @@ function TrackerLook.apply()
         local file, size = base:GetFont()
         local scale = info.sizeKey and tonumber(settings[info.sizeKey]) or 1
         size = (size or 12) * math.max(0.7, math.min(1.6, scale))
-        font:SetFont(chosenFile or file, size, flags)
+        setLetters(font, chosenFile or file, size, flags)
         font:SetShadowOffset(shadow[1], shadow[2])
         font:SetShadowColor(0, 0, 0, shadow[3])
         sizes[role] = size

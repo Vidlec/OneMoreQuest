@@ -728,6 +728,11 @@ SettingsPage.SECTIONS = {
                         choices = {
                             { value = "none", label = "None" },
                             { value = "thin", label = "Thin" },
+                            {
+                                value = "slug",
+                                label = "Sharp",
+                                note = "Thin, with a cleaner edge: the game's Slug lettering.",
+                            },
                             { value = "thick", label = "Thick", note = "The boldest; a little heavy at small sizes." },
                         },
                     },

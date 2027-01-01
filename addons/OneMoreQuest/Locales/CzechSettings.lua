@@ -494,6 +494,8 @@ ns.Locale.add("cs", {
     ["None"] = "Žádný",
     ["Thin"] = "Tenký",
     ["Thick"] = "Silný",
+    ["Sharp"] = "Ostrý",
+    ["Thin, with a cleaner edge: the game's Slug lettering."] = "Tenký, s čistší hranou: písmo Slug ze hry.",
     ["The boldest; a little heavy at small sizes."] = "Nejvýraznější; v malých velikostech trochu těžký.",
     ["Shadow"] = "Stín",
     ["Soft"] = "Jemný",

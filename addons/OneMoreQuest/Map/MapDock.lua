@@ -391,6 +391,9 @@ local isFoldedTillClosed = false -- the panels were put away by their close butt
 -- quest log key, or anything that asks for a quest, brings the panels out for that opening only (isLogAskedFor),
 -- whatever the arrow says, and leaves the lasting choice as it is; the map closed, it is forgotten.
 local isLogAskedFor = false
+-- Another addon's page opened in the game's quest panel (a tab of its own there): the panel is the game's again and
+-- OneMoreQuest's window makes way, until the quests are asked for or the map closes (MapDock.lendPanel).
+local isPanelLent = false
 -- The two keys each have their version of the map, as the game's own do: the map key's ("map": the map as the player
 -- left it, full screen or windowed, its panels as the arrow says) and the quest log key's ("log": the windowed map with
 -- the panels, as left). A key closes its own version, and on the other's brings out its own; a quest asked for opens
@@ -400,31 +403,45 @@ local shownVersion
 local shownAt
 local wasHiddenChoice = false -- the arrow's choice when the dock was last looked at
 
----@return boolean isDown The quest log's key is held right now: it is what opened or closed the map (both keys run
----the game's own map command, since an addon may not open the map in a fight: Log.applyBinding)
-local function isLogKeyDown()
+local MODIFIER_CHECKS = { SHIFT = "IsShiftKeyDown", CTRL = "IsControlKeyDown", ALT = "IsAltKeyDown" }
+
+---@return number? modifierCount How many modifier keys the command's binding held right now asks for (the most, of
+---several held); nil when none of its bindings is held
+local function getHeldBinding(command)
     if not IsKeyDown or not GetBindingKey then
-        return false
+        return nil
     end
-    for _, key in ipairs({ GetBindingKey("TOGGLEQUESTLOG") }) do
-        if type(key) == "string" and IsKeyDown(key:match("([^-]+)$") or key) then -- ("SHIFT-L": the key itself)
-            return true
+    local most
+    for _, binding in ipairs({ GetBindingKey(command) }) do
+        -- ("SHIFT-L": the key itself, and what is to be held with it; "-" is a key too)
+        local key = type(binding) == "string" and (binding:match("([^-]+)$") or "-")
+        if key and IsKeyDown(key) then
+            local count, isHeld = 0, true
+            for modifier in binding:sub(1, #binding - #key):gmatch("(%u+)%-") do
+                local check = MODIFIER_CHECKS[modifier] and _G[MODIFIER_CHECKS[modifier]]
+                count = count + 1
+                isHeld = isHeld and (not check or check() == true)
+            end
+            if isHeld and count > (most or -1) then
+                most = count
+            end
         end
     end
-    return false
+    return most
+end
+
+---@return boolean isDown The quest log's key is held right now: it is what opened or closed the map (both keys run
+---the game's own map command, since an addon may not open the map in a fight: Log.applyBinding). Where both are on one
+---key (M and Shift-M), the one whose modifiers are held: M alone was taken for the quest log's Shift-M, and the
+---full-screen map always opened small.
+local function isLogKeyDown()
+    local log, map = getHeldBinding("TOGGLEQUESTLOG"), getHeldBinding("TOGGLEWORLDMAP")
+    return log ~= nil and not (map ~= nil and map > log)
 end
 
 ---@return boolean isDown The map's own key is held right now (not the quest log's, which runs the same command)
 local function isMapKeyDown()
-    if not IsKeyDown or not GetBindingKey or isLogKeyDown() then
-        return false
-    end
-    for _, key in ipairs({ GetBindingKey("TOGGLEWORLDMAP") }) do
-        if type(key) == "string" and IsKeyDown(key:match("([^-]+)$") or key) then
-            return true
-        end
-    end
-    return false
+    return getHeldBinding("TOGGLEWORLDMAP") ~= nil and not isLogKeyDown()
 end
 
 ---Takes the full-screen map out of full screen for the quest log, as the game's own quest log key does: the windowed
@@ -453,6 +470,17 @@ function MapDock.foldUntilClosed()
     ns.settings.arePanelsHidden = true
     isLogAskedFor = false
     MapDock.apply()
+end
+
+---The game's quest panel lent to another addon's page in it, in place of OneMoreQuest's window, or taken back.
+---@param isLent boolean
+function MapDock.lendPanel(isLent)
+    local map = WorldMapFrame
+    isLent = isLent and isReplacing() and map ~= nil and map:IsShown() == true
+    if isLent ~= isPanelLent then
+        isPanelLent = isLent
+        MapDock.apply()
+    end
 end
 
 local isResizing = false -- the quest window's grip is being dragged (below)
@@ -616,6 +644,23 @@ local function handBackMap(map)
     end
 end
 
+---The game's own quest panel shown for another addon's page in it. Its room beside the map is the game's own layout's.
+local function showNativePanel(map, isWindowed)
+    setNativePanelSeen(map, true)
+    -- (told it is open, or the map's key would not close the map: closeNativePanel tells it the other way)
+    if SetCVar then
+        SetCVar("questLogOpen", 1)
+    end
+    local panel = type(map.QuestLog) == "table" and map.QuestLog or nil
+    if MapDock.isMapHandsOff() or not isWindowed or not panel or panel:IsShown() or not map.SetQuestLogPanelShown then
+        return
+    end
+    map:SetQuestLogPanelShown(true)
+    if map.UpdateSpacerFrameAnchoring then
+        map:UpdateSpacerFrameAnchoring()
+    end
+end
+
 ---Lays the map and the quest panels out for how they stand now: docked beside the windowed map or not, the
 ---toggles, the grip, the map's size and the room the game's layout keeps for the panels.
 function MapDock.apply()
@@ -629,13 +674,17 @@ function MapDock.apply()
     forgetOpeningChoices(map)
     local isWindowed = map:IsShown() == true and not map:IsMaximized()
     applyMapSize(map, isWindowed)
-    local isDocked = isReplacing() and isWindowed and (isLogAskedFor or not ns.settings.arePanelsHidden)
+    isPanelLent = isPanelLent and isReplacing() and map:IsShown() == true
+    local areOut = isLogAskedFor or not ns.settings.arePanelsHidden
+    local isDocked = isReplacing() and isWindowed and areOut and not isPanelLent
     if panelToggle then
         panelToggle:SetShown(isReplacing() and isWindowed)
         MapDock.updatePanelToggle()
     end
     applyGiverToggle(map)
-    if isReplacing() then
+    if isPanelLent then
+        showNativePanel(map, isWindowed)
+    elseif isReplacing() then
         closeNativePanel(map)
     end
     if isDocked then
@@ -915,7 +964,7 @@ function MapDock.updatePanelToggle()
     if not panelToggle then
         return
     end
-    local isHidden = ns.settings.arePanelsHidden == true and not isLogAskedFor
+    local isHidden = isPanelLent or (ns.settings.arePanelsHidden == true and not isLogAskedFor)
     local normal, pushed =
         isHidden and "QuestCollapse-Show-Up" or "QuestCollapse-Hide-Up",
         isHidden and "QuestCollapse-Show-Down" or "QuestCollapse-Hide-Down"
@@ -965,6 +1014,11 @@ local function createPanelToggle(map)
     button:SetFrameLevel((map:GetFrameLevel() or 1) + 500)
     button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     button:SetScript("OnClick", function()
+        if isPanelLent then
+            isPanelLent, isLogAskedFor = false, true -- (back from another addon's page)
+            MapDock.apply()
+            return
+        end
         -- The lasting choice, as the game's own arrow is: the panels put away (also when only asked for this once),
         -- or kept out from now on
         local areOut = isLogAskedFor or not ns.settings.arePanelsHidden
@@ -973,7 +1027,7 @@ local function createPanelToggle(map)
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        local areOut = isLogAskedFor or not ns.settings.arePanelsHidden
+        local areOut = not isPanelLent and (isLogAskedFor or not ns.settings.arePanelsHidden)
         GameTooltip:AddLine(ns.L(areOut and "Hide the quest panels" or "Show the quest panels"), 1, 1, 1)
         GameTooltip:Show()
     end)
@@ -1119,7 +1173,7 @@ function MapDock.openMap()
         end
         return
     end
-    isLogAskedFor = true
+    isLogAskedFor, isPanelLent = true, false
     if not map:IsShown() then
         ShowUIPanel(map)
         isLogAskedFor = true -- (the map's showing looked at the dock already: asked for still)

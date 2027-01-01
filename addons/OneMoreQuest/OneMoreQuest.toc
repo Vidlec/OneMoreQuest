@@ -147,6 +147,7 @@ Integrations\TomTom.lua
 Integrations\Auctionator.lua
 Integrations\TnnysMobLoot.lua
 Integrations\LeatrixMaps.lua
+Integrations\ShortestPathForever.lua
 Integrations\MapUtils.lua
 Integrations\OpenMap.lua
 Integrations\ForeverDungeonJournal.lua

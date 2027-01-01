@@ -101,6 +101,7 @@ ns.Locale.add("ko", {
     ["Its place story and tab stand beside the quest window instead of over it; without room there, the story waits on its tab instead of covering the map."] = "장소 이야기와 탭이 퀘스트 창을 가리지 않고 옆에 놓입니다. 자리가 없으면 이야기는 지도를 가리지 않고 탭에 머뭅니다.",
     ["The quest database: where quests start, what they ask, where their mobs and items are."] = "퀘스트 데이터베이스: 퀘스트의 시작 위치, 요구 사항, 관련 몬스터와 아이템의 위치.",
     ["The map stays where you moved it when OneMoreQuest's window opens beside it."] = "OneMoreQuest 창이 옆에 열려도 지도가 옮겨 둔 자리에 그대로 있습니다.",
+    ["Its Nearby services open beside the map, in place of OneMoreQuest's window."] = "Nearby services가 OneMoreQuest 창 대신 지도 옆에 열립니다.",
     ["Waypoints to quests go to TomTom's arrow."] = "퀘스트 웨이포인트를 TomTom 화살표로 안내합니다.",
     ["Groups mixing OneMoreQuest and Questie players see one another's quest counts, in Questie's own messages."] = "OneMoreQuest와 Questie 사용자가 섞인 파티에서 서로의 퀘스트 진행도를 Questie 자체 메시지로 볼 수 있습니다.",
     ["On its one map, quest marks show on every zone in view. The map stays where you moved it when OneMoreQuest's window opens beside it, and its dungeon entrances carry OneMoreQuest's dungeon marks. Its own quest givers and turn-ins would double OneMoreQuest's: OneMoreQuest asks once whether to turn them off."] = "통합 지도에서 보이는 모든 지역에 퀘스트 표시가 나타납니다. OneMoreQuest 창이 옆에 열려도 지도가 옮겨 둔 자리에 그대로 있고, 던전 입구에 OneMoreQuest의 던전 표시가 붙습니다. 자체 퀘스트 NPC와 완료 지점 표시는 OneMoreQuest와 겹치므로 OneMoreQuest가 끌지 한 번 묻습니다.",
