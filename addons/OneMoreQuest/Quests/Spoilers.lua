@@ -18,7 +18,7 @@ ns.Spoilers = Spoilers
 
 -- The nine kinds, each with its choices from the most shown to the least
 local CATEGORIES = {
-    { key = "pickup", choices = { "all", "met", "none" } },
+    { key = "pickup", choices = { "all", "hints", "met", "none" } },
     { key = "objectives", choices = { "exact", "rough", "found", "hidden" } },
     { key = "turnIn", choices = { "shown", "met", "hidden" } },
     { key = "drops", choices = { "chances", "names", "found", "hidden" } },
@@ -43,7 +43,7 @@ local PRESETS = {
         hints = "asked",
     },
     hints = {
-        pickup = "all",
+        pickup = "hints",
         objectives = "rough",
         turnIn = "shown",
         drops = "names",
@@ -234,6 +234,17 @@ function Spoilers.get(category, questId)
         return lifted
     end
     return choice
+end
+
+---@param choice string? The pickup choice to judge (a drawing's own, asked once); the player's when nil
+---@return boolean isNamed Every quest to pick up may be named, counted and listed: "All", or "Hints", which keeps back
+---only where those starting in the map's fog are and who gives them (nothing held back: always)
+function Spoilers.isEveryPickupNamed(choice)
+    if choice == nil and not isActive then
+        return true
+    end
+    choice = choice or chosen.pickup
+    return choice == "all" or choice == "hints"
 end
 
 ---@return boolean isShown Some of this kind is shown for the quest (anything but "hidden" / "none" / "off")
@@ -614,6 +625,59 @@ function Spoilers.isExplored(zoneId, x, y)
         end
     end
     return false
+end
+
+-- Quests to pick up as hints (the pickup choice "Hints"). The one rule for what is a hint: the map, the minimap, the
+-- Available tab and the quest's page all ask here, so none names a giver another keeps back.
+
+---@return boolean isFogged A place where a quest to pick up starts is kept back to a hint: the pickup choice is "Hints",
+---the hint ladder has not shown the quest exactly, and the place lies in the map's fog (one with no spot of its own,
+---inside an instance, never does)
+function Spoilers.isPickupPlaceFogged(questId, place)
+    if not isActive or chosen.pickup ~= "hints" or Spoilers.getHint(questId) >= HINT_EXACT then
+        return false
+    end
+    if type(place) ~= "table" or not place.zoneId or not place.x or place.x < 0 then
+        return false
+    end
+    return not Spoilers.isExplored(place.zoneId, place.x, place.y)
+end
+
+-- [a quest's places] = { key = Spoilers.getKey() when judged, isHinted }: the lists and the maps ask for every quest
+-- at each drawing, and a quest that starts from a drop has a place for every creature
+local hintedByPlaces = setmetatable({}, { __mode = "k" })
+
+---@param quest table A quest to pick up as a zone lists it (Availability): its questId, and the places it starts at
+---there
+---@return boolean isHinted The quest shows only as a hint: every place it starts at is kept back to one
+---(Spoilers.isPickupPlaceFogged). One with an explored start shows as "All" shows it, and one with no place known
+---has nothing a hint could keep back.
+function Spoilers.isPickupHinted(quest)
+    local places = quest.places
+    if not isActive or chosen.pickup ~= "hints" or type(places) ~= "table" or #places == 0 then
+        return false
+    end
+    if Spoilers.getHint(quest.questId) >= HINT_EXACT then
+        return false
+    end
+    local key = Spoilers.getKey()
+    local kept = hintedByPlaces[places]
+    if kept and kept.key == key then
+        return kept.isHinted
+    end
+    local isHinted = true
+    for index = 1, #places do
+        if not Spoilers.isPickupPlaceFogged(quest.questId, places[index]) then
+            isHinted = false
+            break
+        end
+    end
+    if kept then
+        kept.key, kept.isHinted = key, isHinted
+    else
+        hintedByPlaces[places] = { key = key, isHinted = isHinted }
+    end
+    return isHinted
 end
 
 -- Commands and life

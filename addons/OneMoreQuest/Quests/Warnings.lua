@@ -34,7 +34,7 @@ function Warnings.getQuestWarnings(questId, shouldSkipLog)
     -- What the Spoilers choice lets these name: the quest a lead-in leads to is later in the story; the lead-ins and
     -- the other quests of a choice are quests to pick up. Held back, the warning still warns, naming none of them.
     local isStoryHidden = ns.Availability.isLaterHidden("quest")
-    local isPickupHidden = ns.Spoilers.isActive() and ns.Spoilers.getChoice("pickup") ~= "all"
+    local isPickupHidden = not ns.Spoilers.isEveryPickupNamed()
 
     local leadsToQuestId = ns.Database.getQuestField(questId, "breadcrumbForQuestId") or 0
     if leadsToQuestId ~= 0 and isStoryHidden then

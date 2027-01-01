@@ -171,6 +171,19 @@ test("the map's fog spot by spot, as the game answers: a zone never visited is a
     end)
 end)
 
+test("every quest to pick up is named, counted and listed with All and with Hints, not with the others", function()
+    local ns = createAddon()
+    ns.Spoilers.create()
+    expectEqual(ns.Spoilers.isEveryPickupNamed(), true, "Guide")
+    ns.Spoilers.setPreset("hints")
+    expectEqual(ns.Spoilers.getChoice("pickup"), "hints", "the Hints preset: hints for quests to pick up")
+    expectEqual(ns.Spoilers.isEveryPickupNamed(), true, "Hints names them all (those in fog by title alone)")
+    ns.Spoilers.setPreset("explorer")
+    expectEqual(ns.Spoilers.isEveryPickupNamed(), false, "Explorer: only givers met")
+    expectEqual(ns.Spoilers.isEveryPickupNamed("all"), true, "a drawing's own choice: all")
+    expectEqual(ns.Spoilers.isEveryPickupNamed("none"), false, "a drawing's own choice: none")
+end)
+
 test("a map the game draws no fog on is explored everywhere, a zone's map is not", function()
     local ns = createAddon()
     -- The game's own map table: a zone's map carries the ShowOverlays flag (2), a city's or a battleground's does not

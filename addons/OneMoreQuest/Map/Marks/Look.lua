@@ -40,6 +40,8 @@ local HALO_SIZE = 22 -- the soft dark patch under a party member's dot
 local PARTY_SECONDS = 0.2 -- how often the party's patches follow them while the map is open
 
 local BANG_SIZE = 17 -- height of a quest giver's "!", and of the game's "?" for a quest ready to hand in
+local HINT_BANG_ALPHA, HINT_GLOW_ALPHA = 0.6, 0.5 -- a hint (Spoilers, pickup "Hints"): a faint "!" on a gold glow
+local HINT_GLOW_SCALE = 2.6 -- its glow, against the "!": wider than a focus halo, so it reads as "around here"
 local ITEM_BADGE_SIZE = 11 -- the "!" badge on the item a quest starts from
 local ITEM_BADGE_INSET = 3 -- its middle, in from the item mark's upper right corner
 local ENTRANCE_ICON_SIZE = 26 -- the game's dungeon or raid entrance icon, when no other addon draws one
@@ -871,6 +873,10 @@ local function dressMark(button, mark, size, isGiver, isReady)
         -- below your level, and for one not ready yet (the "?" over a quest giver whose quest is still to finish)
         local colour = MapMarks.getIconColour(MapMarks.getIconKind(mark, isReady))
         MapMarks.dressQuestIcon(button.bang, colour, isReady, mark.isPending)
+        -- A hint's "!" faint by the picture's own alpha (a tint's alpha is not honoured on every picture in the
+        -- game); the mark's picture remembers what it has, so only a change is passed on. Every mark sets it: the
+        -- buttons are reused, and one may have been a hint's
+        button.bang:SetAlpha(mark.isHint and HINT_BANG_ALPHA or 1)
         local bangSize = BANG_SIZE + 2
         button.bang:SetSize(bangSize, bangSize)
         button.bang:Show()
@@ -890,7 +896,8 @@ local function dressMark(button, mark, size, isGiver, isReady)
         button:SetSize(bangSize, bangSize + 2)
         place(button.bang, "CENTER", button, "CENTER", 0, 0)
         place(button.count, "BOTTOMLEFT", button.bang, "BOTTOMRIGHT", -6, -1)
-        return bangSize, bangSize + 2, 0, bangSize * 1.6, bangSize * 1.6 -- a halo round the game's "!" or "?", not a disc behind it
+        local glowSize = bangSize * (mark.isHint and HINT_GLOW_SCALE or 1.6)
+        return bangSize, bangSize + 2, 0, glowSize, glowSize -- a halo round the game's "!" or "?", not a disc behind it
     end
     button:SetSize(size, size)
     if mark.isPreview then
@@ -903,6 +910,7 @@ local function dressMark(button, mark, size, isGiver, isReady)
         button.fill:SetColorTexture(DARK[1], DARK[2], DARK[3], 0.35)
         button.fill:Show()
         MapMarks.dressQuestIcon(button.bang, MapMarks.getIconColour(MapMarks.getIconKind(mark, true)), true)
+        button.bang:SetAlpha(1) -- (the button may have been a hint's)
         button.bang:SetSize(size * 0.72, size * 0.72)
         button.bang:Show()
         return size, size, 0, size * 1.9, size * 1.9
@@ -967,7 +975,10 @@ end
 ---as a highlighted quest ready to hand in.
 local function setMarkGlow(button, mark)
     ns.Widgets.place(button.glow, "CENTER", button, "CENTER", 0, 0)
-    if type(button.glowRed) == "number" then
+    if mark.isHint and not mark.isFocused then
+        button.glow:SetVertexColor(FOCUS_GOLD[1], FOCUS_GOLD[2], FOCUS_GOLD[3], HINT_GLOW_ALPHA)
+        button.glow:Show()
+    elseif type(button.glowRed) == "number" then
         button.glow:SetVertexColor(button.glowRed, button.glowGreen, button.glowBlue, button.glowAlpha)
         button.glow:Show()
     else

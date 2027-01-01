@@ -65,8 +65,16 @@ local function getSectionIndex(quest)
     return 1
 end
 
+---@return string where Where a quest whose giver is not met yet starts, as a hint tells it (List.keepToPickUp)
+local function composeHintedText(quest)
+    return quest.hintZoneName and ns.L("Somewhere in %s", quest.hintZoneName) or ns.L("Somewhere near here")
+end
+
 ---@return string text The text, then who gives the quest ("· unknown giver" when nobody knows)
 local function withGiver(text, quest)
+    if quest.isPickupHinted then
+        return text .. DOT .. composeHintedText(quest)
+    end
     return text .. DOT .. (quest.starterName or ns.L("unknown giver"))
 end
 
@@ -103,6 +111,9 @@ end
 
 ---A quest to pick up now: what starts it (a creature's drop, the game's own "!", a giver) and where.
 local function composeStartText(quest)
+    if quest.isPickupHinted then
+        return composeHintedText(quest)
+    end
     if quest.startType == "item" then
         return withSpot(
             quest.starterName and ns.L("Drops from %s", quest.starterName) or ns.L("Drops from a creature here"),
@@ -1019,7 +1030,7 @@ end
 ---Under a dungeon's row: how many quests to pick up inside, and its levels. (The count is left out where the choice
 ---names only some of them.)
 local function composeEntranceText(entrance, pickup, minLevel, maxLevel)
-    local countText = pickup == "all"
+    local countText = ns.Spoilers.isEveryPickupNamed(pickup)
             and ns.Lp(entrance.count, "%d quest to pick up inside", "%d quests to pick up inside")
         or ns.L("Dungeon")
     if minLevel and maxLevel and minLevel ~= maxLevel then
@@ -1068,7 +1079,7 @@ end
 local function addAvailableList(view)
     -- (the summary counts the quests to pick up here: not while the choice names only some of them)
     local top = addLogFullBanner(6)
-    local y = view.pickup == "all" and addZoneSummary(top, view.zoneId) or top
+    local y = ns.Spoilers.isEveryPickupNamed(view.pickup) and addZoneSummary(top, view.zoneId) or top
     y = addLearnedDungeonNote(y, view)
     if view.isNextList then
         y = addNextList(y, view)
@@ -1076,7 +1087,8 @@ local function addAvailableList(view)
         y = addSectionLists(y, view)
     end
     local isListed
-    if view.isSearching and view.pickup == "all" then -- (other zones would name quests the choice keeps back)
+    -- (other zones would name quests the choice keeps back; their titles alone, as "Hints" names them)
+    if view.isSearching and ns.Spoilers.isEveryPickupNamed(view.pickup) then
         y, isListed = addOtherZones(y, view)
         view.isRowListed = view.isRowListed or isListed
     end

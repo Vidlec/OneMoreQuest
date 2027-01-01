@@ -362,3 +362,356 @@ test("rough circles: the same creatures give the same circle, whatever the quest
         expectEqual(other[index].radiusYards, circle.radiusYards, "the same reach")
     end
 end)
+
+---@return table[] marks The world map's "!" marks, and the hints among them
+local function getGivers(ns)
+    local hints = {}
+    local marks = getMarks(ns.MapMarks.compose(1420), "giver")
+    for _, mark in ipairs(marks) do
+        if mark.isHint then
+            hints[#hints + 1] = mark
+        end
+    end
+    return marks, hints
+end
+
+test("quests to pick up as hints: as All in explored land; in fog a faint mark off the spot, no giver named", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    local exact = getMarks(ns.MapMarks.compose(1420), "giver")
+    startSpoilers(ns, { pickup = "hints" })
+    local marks, hints = getGivers(ns)
+    expectEqual(#hints, 0, "explored land (no fog kept): no hints")
+    expectEqual(describeMarks(marks), describeMarks(exact), "the same marks as All, in the same places")
+    local restore = fogEverything()
+    ns.Spoilers.reset() -- (the fog read again)
+    marks, hints = getGivers(ns)
+    expectEqual(#hints > 0 and #hints == #marks, true, "all of it in fog: every quest a hint")
+    for _, mark in ipairs(hints) do
+        expectEqual(mark.itemIcon, nil, "no item's picture")
+        expectEqual(mark.labels, nil, "no start labels")
+        for _, line in ipairs(mark.lines) do
+            expectEqual(line:find(" - ", 1, true), nil, "no giver named: " .. line)
+        end
+        expectEqual(hasLine(mark, "Somewhere near here"), true, "it says so")
+        for _, other in ipairs(exact) do
+            expectEqual(mark.x ~= other.x or mark.y ~= other.y, true, "never on a giver's own spot")
+        end
+    end
+    local shared = 0
+    for _, mark in ipairs(hints) do
+        shared = math.max(shared, mark.questIds and #mark.questIds or 1)
+    end
+    expectEqual(shared > 1, true, "one giver's quests share their hint's mark")
+    restore()
+end)
+
+test("quests to pick up as hints: shown in the map's fog, where All shows none", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    local restore = fogEverything()
+    startSpoilers(ns, { pickup = "all", objectives = "rough" }) -- (something held back: the fog counts)
+    expectEqual(#getMarks(ns.MapMarks.compose(1420), "giver"), 0, "All: no giver in fog")
+    ns.Spoilers.setChoice("pickup", "hints")
+    local _, hints = getGivers(ns)
+    expectEqual(#hints > 0, true, "Hints: the hints show, so no quest is missed")
+    restore()
+end)
+
+test("quests to pick up as hints: the Available tab names no giver and no spot for those in fog", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    startSpoilers(ns, { pickup = "hints" })
+    local quests = ns.Availability.getQuests(TIRISFAL, {})
+    local kept = ns.LogList.keepToPickUp(quests, "hints")
+    for index, quest in ipairs(kept) do
+        expectEqual(quest, quests[index], "explored land: each quest as it is")
+    end
+    local restore = fogEverything()
+    ns.Spoilers.reset() -- (the fog read again)
+    kept = ns.LogList.keepToPickUp(quests, "hints")
+    expectEqual(#kept, #quests, "every quest kept")
+    local hintedCount = 0
+    for index, quest in ipairs(kept) do
+        if quest.isPickupHinted then
+            hintedCount = hintedCount + 1
+            expectEqual(quest.starterName, nil, "no giver named")
+            expectEqual(quest.distance, nil, "no distance")
+            expectEqual(quest ~= quests[index], true, "a copy: the quest itself is left as it is")
+        end
+    end
+    expectEqual(hintedCount > 0, true, "the quests starting in fog are hints")
+    restore()
+end)
+
+test(
+    "quests to pick up as hints: a quest's page in fog says where roughly, for a giver and for a dropped item",
+    function()
+        local ns = createAddon()
+        ns.Availability.prepare()
+        local restore = fogEverything()
+        startSpoilers(ns, { pickup = "hints" })
+        ns.Spoilers.reset() -- (the fog read again)
+        local Canvas = getmetatable(ns.Widgets.createCanvas("OneMoreQuestHintPageTestCanvas", UIParent, 200, 100))
+        local savedAddText, texts = Canvas.addText, {}
+        Canvas.addText = function(self, text, ...)
+            texts[#texts + 1] = tostring(text)
+            return savedAddText(self, text, ...)
+        end
+        ns.Log.create()
+        ns.MapDock.create()
+        ns.MapDock.apply()
+        ns.Log.toggle()
+        for _, questId in ipairs({ 501, 519 }) do -- (a giver's quest; one from an item a creature drops)
+            texts = {}
+            local isFine, problem = pcall(ns.Log.showAvailable, questId)
+            expectEqual(isFine, true, "quest " .. questId .. " drawn without an error: " .. tostring(problem))
+            local page = table.concat(texts, "\n")
+            expectEqual(
+                page:find("Find who gives it", 1, true) ~= nil,
+                true,
+                "quest " .. questId .. ": the hint's step"
+            )
+            expectEqual(page:find("Deathguard Morris", 1, true), nil, "quest " .. questId .. ": no giver named")
+            expectEqual(page:find("Roadside Bandit", 1, true), nil, "quest " .. questId .. ": no creature named")
+        end
+        Canvas.addText = savedAddText
+        restore()
+    end
+)
+
+---The north-west quarter of every map explored, the rest in fog, as the game answers spot by spot.
+---@return function restore
+local function fogAllButNorthWest()
+    local saved = C_MapExplorationInfo
+    C_MapExplorationInfo = {
+        GetExploredMapTextures = function()
+            return nil
+        end,
+        GetExploredAreaIDsAtPosition = function(_, position)
+            local x, y = position:GetXY()
+            return (x < 0.5 and y < 0.5) and { 1 } or nil
+        end,
+    }
+    return function()
+        C_MapExplorationInfo = saved
+    end
+end
+
+test("quests to pick up as hints: one rule for the map and the list, for what is a hint", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    local restore = fogAllButNorthWest()
+    startSpoilers(ns, { pickup = "hints" })
+    ns.Spoilers.reset() -- (the fog read again)
+    local fogged, explored = { zoneId = 85, x = 70, y = 70 }, { zoneId = 85, x = 20, y = 20 }
+    local inside = { zoneId = 85, x = -1, y = -1 }
+    expectEqual(ns.Spoilers.isPickupPlaceFogged(501, fogged), true, "a start in fog is kept back")
+    expectEqual(ns.Spoilers.isPickupPlaceFogged(501, explored), false, "one in explored land is not")
+    expectEqual(ns.Spoilers.isPickupPlaceFogged(501, inside), false, "nor one inside an instance")
+    local function isHintedEverywhere(quest)
+        local isHinted = ns.Spoilers.isPickupHinted(quest)
+        expectEqual(ns.MapMarks.isGiverHinted(ns.Spoilers, quest), isHinted, "the map's answer is the same")
+        local kept = ns.LogList.keepToPickUp({ quest }, "hints")[1]
+        expectEqual(kept.isPickupHinted == true, isHinted, "and the list's")
+        return isHinted
+    end
+    expectEqual(isHintedEverywhere({ questId = 501, places = { fogged } }), true, "every start in fog: a hint")
+    expectEqual(isHintedEverywhere({ questId = 501, places = { fogged, explored } }), false, "one explored: as All")
+    expectEqual(isHintedEverywhere({ questId = 501, places = { fogged, inside } }), false, "one in an instance: too")
+    expectEqual(isHintedEverywhere({ questId = 501, places = {} }), false, "no place known: nothing to keep back")
+    expectEqual(ns.MapMarks.isGiverHinted(nil, { questId = 501, places = { fogged } }), false, "nothing held back")
+    -- The zone's own quests: the map draws as hints exactly those the list tells as hints
+    local isListHinted = {}
+    for _, quest in ipairs(ns.LogList.keepToPickUp(ns.Availability.getQuests(TIRISFAL, {}), "hints")) do
+        isListHinted[quest.questId] = quest.isPickupHinted == true
+    end
+    local hintCount, exactCount = 0, 0
+    for _, mark in ipairs(getMarks(ns.MapMarks.compose(1420), "giver")) do
+        for _, questId in ipairs(mark.questIds or { mark.questId }) do
+            expectEqual(
+                isListHinted[questId],
+                mark.isHint == true,
+                "quest " .. questId .. ": a hint on both, or on neither"
+            )
+            hintCount, exactCount = hintCount + (mark.isHint and 1 or 0), exactCount + (mark.isHint and 0 or 1)
+        end
+    end
+    expectEqual(hintCount > 0 and exactCount > 0, true, "the zone has both kinds to compare")
+    ns.Spoilers.giveHint(501, ns.Spoilers.HINT_EXACT)
+    expectEqual(isHintedEverywhere({ questId = 501, places = { fogged } }), false, "shown exactly by the hint ladder")
+    restore()
+end)
+
+test(
+    "quests to pick up as hints: the quest picked shows no drop's spawns, no walk, and the map slides to the hint",
+    function()
+        local ns = createAddon()
+        ns.Availability.prepare()
+        startSpoilers(ns, { pickup = "hints", drops = "names" })
+        local saved = {
+            selected = ns.Log.getSelectedAvailableQuestId,
+            highlighted = ns.Log.getHighlightedAvailableQuestId,
+            showQuestPlace = ns.MapDock.showQuestPlace,
+            getShownZoneId = ns.MapDock.getShownZoneId,
+            npc = LibQuestieDB.Npc.Get,
+        }
+        local selectedId = 519 -- (starts from an item a creature drops)
+        ns.Log.getSelectedAvailableQuestId = function()
+            return selectedId
+        end
+        ns.Log.getHighlightedAvailableQuestId = function()
+            return selectedId
+        end
+        ns.MapMarksWorld.isForced = true
+        local isFine, problem = pcall(function()
+            expectEqual(
+                type(ns.MapMarks.getKeptPickUpItemId(519, ns.Spoilers)),
+                "number",
+                "explored: the kept drawing's"
+            )
+            local restore = fogEverything()
+            ns.Spoilers.reset() -- (the fog read again)
+            expectEqual(ns.MapMarks.getKeptPickUpItemId(519, ns.Spoilers), nil, "in fog: no spawns in the kept drawing")
+            for _, feature in ipairs(ns.MapMarks.composeFeatures(false)) do
+                expectEqual(feature.questId ~= 519, true, "nor a feature for it")
+            end
+            -- Who gives the quest and who takes it in both walk about: neither walk is drawn for a hint
+            selectedId = 501
+            local finishedBy = ns.Database.getQuestField(501, "finishedBy")
+            local walkers = {}
+            for _, npcId in ipairs(ns.Location.getStarterNpcIds(501)) do
+                walkers[npcId] = true
+            end
+            for _, npcId in ipairs(type(finishedBy) == "table" and finishedBy[1] or {}) do
+                walkers[npcId] = true
+            end
+            LibQuestieDB.Npc.Get = function(id, field)
+                if walkers[id] and field == "waypoints" then
+                    return { [85] = { { { 20, 20 }, { 30, 25 } } } }
+                end
+                return saved.npc(id, field)
+            end
+            expectEqual(next(walkers) ~= nil, true, "the quest has someone to walk")
+            expectEqual(#ns.MapMarks.getGiverPatrolLines(1420), 0, "in fog: no walk, the giver's nor the turn-in's")
+            restore()
+            ns.Spoilers.reset()
+            expectEqual(#ns.MapMarks.getGiverPatrolLines(1420) > 0, true, "explored: the walks are drawn")
+        end)
+        ns.MapMarksWorld.isForced = nil
+        ns.Log.getSelectedAvailableQuestId, ns.Log.getHighlightedAvailableQuestId = saved.selected, saved.highlighted
+        LibQuestieDB.Npc.Get = saved.npc
+        if not isFine then
+            error(problem, 0)
+        end
+        -- The quest clicked in the list while the map shows another zone: the map slides to the hint, not the giver
+        local restore = fogEverything()
+        ns.Spoilers.reset()
+        local shownPlace
+        ns.MapDock.showQuestPlace = function(_, place)
+            shownPlace = place
+        end
+        ns.MapDock.getShownZoneId = function()
+            return 130
+        end
+        ns.Log.create()
+        ns.MapDock.create()
+        ns.MapDock.apply()
+        ns.Log.showAvailable()
+        isFine, problem = pcall(function()
+            ns.LogActions.selectQuest(501)
+            expectEqual(type(shownPlace), "table", "the map is turned to somewhere")
+            for _, place in ipairs(ns.Location.getStarterPlaces(501)) do
+                expectEqual(shownPlace.x ~= place.x or shownPlace.y ~= place.y, true, "never to the giver's own spot")
+            end
+        end)
+        ns.MapDock.showQuestPlace, ns.MapDock.getShownZoneId = saved.showQuestPlace, saved.getShownZoneId
+        restore()
+        if not isFine then
+            error(problem, 0)
+        end
+    end
+)
+
+test("quests to pick up as hints: a camp shares one hint, which tells the stretch of land and no more", function()
+    local ns = createAddon()
+    local first = ns.MapMarks.getHintPlace({ zoneId = 85, x = 61, y = 52 })
+    local second = ns.MapMarks.getHintPlace({ zoneId = 85, x = 68.5, y = 58 })
+    expectEqual(first.x == second.x and first.y == second.y, true, "two givers of one stretch: the same spot")
+    expectEqual(first.x > 60 and first.x < 70 and first.y > 50 and first.y < 60, true, "inside the stretch")
+    local third = ns.MapMarks.getHintPlace({ zoneId = 85, x = 71, y = 52 })
+    expectEqual(third.x > 70 and third.x < 80, true, "the next stretch has its own")
+    local edge = ns.MapMarks.getHintPlace({ zoneId = 85, x = 100, y = 100 })
+    expectEqual(edge.x < 100 and edge.y < 100, true, "a place on the map's edge: inside the last stretch")
+    local place = { zoneId = 85, x = 61, y = 52 }
+    expectEqual(ns.MapMarks.getHintPlace(place), ns.MapMarks.getHintPlace(place), "the same table for the same place")
+end)
+
+test(
+    "quests to pick up as hints: the minimap's hint is headed as the world map's, its \"!\" faint by its alpha",
+    function()
+        local ns = createAddon()
+        ns.Availability.prepare()
+        local restore = fogEverything()
+        startSpoilers(ns, { pickup = "hints" })
+        ns.Spoilers.reset() -- (the fog read again)
+        local hintCount = 0
+        for _, shown in ipairs((ns.MinimapPins.compose(100))) do
+            local mark = shown.data
+            if mark.kind == "giver" and mark.isHint then
+                hintCount = hintCount + 1
+                expectEqual(mark.lines[1], "Somewhere near here", "headed by where, roughly")
+                expectEqual(#mark.lines, #mark.questIds + 1, "then a line for each quest")
+                expectEqual(ns.MapMarks.getQuestLineOffset(mark), 1, "its quests' lines told from the heading")
+            end
+        end
+        expectEqual(hintCount > 0, true, "the minimap has hints")
+        ns.MapPins.create()
+        ns.MapMarks.draw(WorldMapFrame)
+        local pool = ns.MapMarksState.pools.marks
+        for index = 1, #pool do -- (the tests' pictures keep nothing: these note the alpha they are given)
+            pool[index].bang.SetAlpha = function(self, alpha)
+                self.givenAlpha = alpha
+            end
+        end
+        ns.MapMarks.draw(WorldMapFrame)
+        local faintCount = 0
+        for index = 1, pool.usedCount do
+            local mark = pool[index].mark
+            if mark and mark.kind == "giver" and not mark.itemIcon then
+                local alpha = pool[index].bang.givenAlpha
+                expectEqual(alpha, mark.isHint and 0.6 or 1, 'a hint\'s "!" faint, the others whole')
+                faintCount = faintCount + (mark.isHint and 1 or 0)
+            end
+        end
+        expectEqual(faintCount > 0, true, "the world map has hints drawn")
+        restore()
+    end
+)
+
+test("quests to pick up as hints: the list keeps the same copies from one asking to the next", function()
+    local ns = createAddon()
+    ns.Availability.prepare()
+    local restore = fogEverything()
+    startSpoilers(ns, { pickup = "hints" })
+    ns.Spoilers.reset() -- (the fog read again)
+    local quests = ns.Availability.getQuests(TIRISFAL, {})
+    local first, second = ns.LogList.keepToPickUp(quests, "hints"), ns.LogList.keepToPickUp(quests, "hints")
+    local hintedCount = 0
+    for index, quest in ipairs(first) do
+        if quest.isPickupHinted then
+            hintedCount = hintedCount + 1
+            expectEqual(second[index], quest, "the same copy")
+            expectEqual(second[index].places, quest.places, "with the same places, for what is kept by them")
+        end
+    end
+    expectEqual(hintedCount > 0, true, "some are hints")
+    ns.Spoilers.giveHint(501, ns.Spoilers.HINT_ZONE) -- (something found or chosen: worked out again)
+    local third = ns.LogList.keepToPickUp(quests, "hints")
+    for index, quest in ipairs(first) do
+        if quest.isPickupHinted then
+            expectEqual(third[index] ~= quest, true, "a new copy once what is told may have changed")
+        end
+    end
+    restore()
+end)

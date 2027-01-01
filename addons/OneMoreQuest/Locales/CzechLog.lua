@@ -282,6 +282,8 @@ ns.Locale.add("cs", {
     ["Entrance at"] = "Vchod v",
     ["Use it from your bags to accept the quest"] = "Použij ho z bagu a vezmi quest",
     ["Talk to %s"] = "Promluv s %s",
+    ["Somewhere in %s"] = "Někde v oblasti %s",
+    ["Find who gives it"] = "Najdi, kdo ho zadává",
     ["Use the quest giver"] = "Použij questgivera",
     ["Talk to the quest giver"] = "Promluv s questgiverem",
     ["Location not in the database"] = "Místo není v databázi",

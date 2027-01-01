@@ -250,6 +250,8 @@ ns.Locale.add("ko", {
     ["Entrance at"] = "입구:",
     ["Use it from your bags to accept the quest"] = "가방에서 사용하여 퀘스트 수락",
     ["Talk to %s"] = "대화: %s",
+    ["Somewhere in %s"] = "%s 어딘가",
+    ["Find who gives it"] = "퀘스트 제공자 찾기",
     ["Use the quest giver"] = "퀘스트 NPC 사용",
     ["Talk to the quest giver"] = "퀘스트 NPC와 대화",
     ["Location not in the database"] = "데이터베이스에 위치 정보 없음",

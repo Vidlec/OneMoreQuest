@@ -102,7 +102,7 @@ local function composeStateText(row)
     if row.inLog > 0 then
         parts[#parts + 1] = ns.Lp(row.inLog, "%d in your log", "%d in your log")
     end
-    if Told.pickup == "all" then -- (a count of quests the choice does not all name would tell)
+    if ns.Spoilers.isEveryPickupNamed(Told.pickup) then -- (a count of quests the choice does not all name would tell)
         if row.toPickUp > 0 then
             parts[#parts + 1] = ns.Lp(row.toPickUp, "%d to pick up", "%d to pick up")
         end
