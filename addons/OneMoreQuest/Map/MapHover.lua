@@ -102,6 +102,7 @@ function MapHover.addDropLines(tooltip, questId, typeIndex)
 end
 
 local LINE_REACH = 4 -- how near a patrol's line, in pixels, the pointer must be
+local EMPTY = {} -- shared empty list for read-only callers when nothing is under the cursor
 
 ---@param segments number[][]? Each { x1, y1, x2, y2 }
 ---@return boolean isOn The point is on one of the lines, within a few pixels of it
@@ -129,20 +130,22 @@ end
 ---@param areaY number
 ---@return { questId: number, note: string? }[] quests The focused one first, at most four
 function MapHover.findQuests(spots, areas, spotX, spotY, areaX, areaY)
-    local nearest, nearestDistance
-    for _, spot in ipairs(spots or {}) do
+    local nearest, nearestDistanceSq
+    for _, spot in ipairs(spots or EMPTY) do
         if spot.questId then
-            local distance = math.sqrt((spot.x - spotX) ^ 2 + (spot.y - spotY) ^ 2)
-            if distance <= (spot.radius or 4) and (not nearestDistance or distance < nearestDistance) then
-                nearest, nearestDistance = spot, distance
+            local dx, dy = spot.x - spotX, spot.y - spotY
+            local distanceSq = dx * dx + dy * dy
+            local radius = spot.radius or 4
+            if distanceSq <= radius * radius and (not nearestDistanceSq or distanceSq < nearestDistanceSq) then
+                nearest, nearestDistanceSq = spot, distanceSq
             end
         end
     end
     if nearest then
         return { { questId = nearest.questId, note = nearest.note } }
     end
-    local quests, isListed = {}, {}
-    for _, area in ipairs(areas or {}) do
+    local quests, isListed
+    for _, area in ipairs(areas or EMPTY) do
         local isUnder
         if area.isPatrol then
             isUnder = MapHover.isOnLine(area.segments, spotX, spotY) -- a line is measured on screen, as the spots are
@@ -151,10 +154,16 @@ function MapHover.findQuests(spots, areas, spotX, spotY, areaX, areaY)
         else
             isUnder = ns.MapMarks.isInsideArea(area, areaX, areaY)
         end
-        if area.questId and not isListed[area.questId] and isUnder then
+        if area.questId and not (isListed and isListed[area.questId]) and isUnder then
+            if not quests then
+                quests, isListed = {}, {}
+            end
             isListed[area.questId] = true
             table.insert(quests, area.isFocused and 1 or #quests + 1, { questId = area.questId, note = area.note })
         end
+    end
+    if not quests then
+        return EMPTY
     end
     while #quests > MAX_QUESTS do
         table.remove(quests)
@@ -187,13 +196,13 @@ local function fillTooltip(tooltip, quests, isOnMap)
     for index, quest in ipairs(quests) do
         MapHover.addQuestLines(tooltip, quest.questId, quest.note, index == 1)
     end
-    local focusable = isOnMap and #getFocusable(quests) or 0
-    if focusable > 0 then
+    local focusableIds = isOnMap and getFocusable(quests) or EMPTY
+    if #focusableIds > 0 then
         if ns.Gamepad.isGamepadUI() then
             -- (the map's cursor: A opens it in the quest log, held A focuses it; said as on the marks, GamepadMap)
-            ns.GamepadMap.addPressLines(tooltip, nil, getFocusable(quests))
+            ns.GamepadMap.addPressLines(tooltip, nil, focusableIds)
         else
-            local hint = focusable == 1 and "Alt-click to focus it" or "Alt-click to choose which to focus"
+            local hint = #focusableIds == 1 and "Alt-click to focus it" or "Alt-click to choose which to focus"
             tooltip:AddLine(ns.L(hint), NOTE_COLOR[1], NOTE_COLOR[2], NOTE_COLOR[3], true)
         end
     end
@@ -420,28 +429,54 @@ end
 ---take no mouse (Leatrix Maps' zone arrows and entrances show their own tooltip from the cursor's place)
 local function isOnForeignPin(map, cursorX, cursorY)
     for _, rect in ipairs(ns.MapMarks.getForeignPins(map:GetCanvas())) do
-        if cursorX >= rect.left and cursorX <= rect.right and cursorY >= rect.top and cursorY <= rect.bottom then
+        if
+            (not rect.frame or rect.frame:IsShown())
+            and cursorX >= rect.left
+            and cursorX <= rect.right
+            and cursorY >= rect.top
+            and cursorY <= rect.bottom
+        then
             return true
         end
     end
     return false
 end
 
----@return table[] areas The drawing's areas, and the patrols' trails as lines measured on screen
+local hoverAreasCache = { drawId = nil, scale = nil, base = {}, combined = {} }
+
+---@return table[] areas The drawing's areas, and the patrols' trails as lines measured on screen (cached by drawId/scale)
 local function collectHoverAreas(drawn, scale)
-    local areas = {}
-    for _, area in ipairs(drawn.areas) do
-        areas[#areas + 1] = area
-    end
-    for _, patrol in ipairs(drawn.patrols or {}) do
-        local segments = {}
-        for index = 2, #patrol.points do
-            local from, to = patrol.points[index - 1], patrol.points[index]
-            segments[#segments + 1] = { from.x * scale, from.y * scale, to.x * scale, to.y * scale }
+    local cache = hoverAreasCache
+    if cache.drawId ~= drawn.drawId or cache.scale ~= scale or ns.frameNumber == 0 then
+        cache.drawId, cache.scale = drawn.drawId, scale
+        local base = cache.base
+        local count = 0
+        for _, area in ipairs(drawn.areas) do
+            count = count + 1
+            base[count] = area
         end
-        areas[#areas + 1] = { isPatrol = true, segments = segments, questId = patrol.questId, note = patrol.note }
+        for _, patrol in ipairs(drawn.patrols or EMPTY) do
+            local segments = {}
+            for index = 2, #patrol.points do
+                local from, to = patrol.points[index - 1], patrol.points[index]
+                segments[#segments + 1] = { from.x * scale, from.y * scale, to.x * scale, to.y * scale }
+            end
+            count = count + 1
+            base[count] = { isPatrol = true, segments = segments, questId = patrol.questId, note = patrol.note }
+        end
+        for index = #base, count + 1, -1 do
+            base[index] = nil
+        end
     end
-    return areas
+    local combined = cache.combined
+    local baseCount = #cache.base
+    for index = 1, baseCount do
+        combined[index] = cache.base[index]
+    end
+    for index = #combined, baseCount + 1, -1 do
+        combined[index] = nil
+    end
+    return combined
 end
 
 ---The kept drawing's spawn marks and areas under the cursor, beside what this drawing made (the walks, where the
@@ -456,7 +491,10 @@ local function addKeptDrawingUnder(map, drawn, x, y, areas)
     local nowScale = map.GetCanvasScale and map:GetCanvasScale() or scale
     local toDrawn = type(nowScale) == "number" and nowScale > 0 and scale / nowScale or 1
     if #keptSpots > 0 then
-        spots = { unpack(drawn.squares) }
+        spots = {}
+        for index = 1, #drawn.squares do
+            spots[index] = drawn.squares[index]
+        end
         for _, spot in ipairs(keptSpots) do
             spot.x, spot.y = cursorX + spot.x * toDrawn, cursorY + spot.y * toDrawn
             spot.radius = spot.radius * toDrawn
@@ -531,6 +569,16 @@ function MapHover.updateMap()
     end
     local drawn, markLayer = ns.MapMarks.getDrawn()
     local map = drawn.map
+    if not (map and markLayer and map:IsVisible()) then
+        if mapKey then
+            if GameTooltip:GetOwner() == markLayer then
+                GameTooltip:Hide()
+            end
+            mapKey = nil
+        end
+        mapQuests = EMPTY
+        return
+    end
     local now = GetTime and GetTime() or 0
     -- A tooltip of ours that is up while the map moves goes; the next look once the map is still finds what is there
     if isMapMoving(drawn, map, now) then
@@ -540,16 +588,16 @@ function MapHover.updateMap()
             end
             mapKey = nil
         end
-        mapQuests, rest.at = {}, nil
+        mapQuests, rest.at = EMPTY, nil
         return
     end
-    local quests = {}
+    local quests = EMPTY
     mapQuests = quests
-    local container = map and map.ScrollContainer
+    local container = map.ScrollContainer
     local isPad, isPointing, isOnPin = getMapPointer(map, container)
-    if map and markLayer and map:IsVisible() and container and isPointing and not isOnPin then
+    if container and isPointing and not isOnPin then
         quests = findQuestsUnderPointer(map, drawn, isPad, now) or quests
-    elseif isReporting and map and map:IsVisible() and container and container:IsMouseOver() then
+    elseif isReporting and container and container:IsMouseOver() then
         report(
             "map: under the cursor is " .. describeFrame(getMouseFocus()) .. ", taken for a pin with its own tooltip"
         )
@@ -560,25 +608,36 @@ end
 
 local lastGameMinimapTooltip = -1 -- when the game's minimap tooltip last ran (GetTime)
 
+---@param x number? Precomputed cursor X in pixels from the minimap's middle (optional)
+---@param y number? Precomputed cursor Y in pixels from the minimap's middle (optional)
 ---@return table[] quests Under the cursor on the minimap: its spawn marks and quest areas
-local function findMinimapQuests()
+local function findMinimapQuests(x, y)
     if not Minimap or not ns.MinimapPins.getDrawn or not ns.settings.shouldShowMinimapPins then
-        return {}
+        return EMPTY
     end
-    local cursorX, cursorY = GetCursorPosition()
-    local scale = Minimap:GetEffectiveScale()
-    local centerX, centerY = Minimap:GetCenter()
-    if not cursorX or not centerX or not scale or scale <= 0 then
-        return {}
+    if not x or not y then
+        local cursorX, cursorY = GetCursorPosition()
+        local scale = Minimap:GetEffectiveScale()
+        local centerX, centerY = Minimap:GetCenter()
+        if not cursorX or not centerX or not scale or scale <= 0 then
+            return EMPTY
+        end
+        -- Pixels from the minimap's middle, up positive, as the minimap's marks are placed
+        x, y = cursorX / scale - centerX, cursorY / scale - centerY
     end
-    -- Pixels from the minimap's middle, up positive, as the minimap's marks are placed
-    local x, y = cursorX / scale - centerX, cursorY / scale - centerY
     local half = Minimap:GetWidth() / 2
     if half <= 0 or ns.MinimapPins.getEdgeDistance(x / half, y / half) > 1 then
-        report(
-            string.format("minimap: cursor %.1f, %.1f from the middle is past its edge (half width %.1f)", x, y, half)
-        )
-        return {} -- outside its edge, round or square
+        if isReporting then
+            report(
+                string.format(
+                    "minimap: cursor %.1f, %.1f from the middle is past its edge (half width %.1f)",
+                    x,
+                    y,
+                    half
+                )
+            )
+        end
+        return EMPTY -- outside its edge, round or square
     end
     local spots, areas = ns.MinimapPins.getDrawn()
     local quests = MapHover.findQuests(spots, areas, x, y, x, y)
@@ -612,13 +671,16 @@ local GAME_MARK_REACHES = { 7, 11, 15 }
 
 ---@return table[] marks The givers and turn-ins handed to the game's marks that the cursor is on
 local function findGameMarksUnderCursor(x, y)
+    if ns.MinimapPins.findGameMarksAtAny then
+        return ns.MinimapPins.findGameMarksAtAny(x, y, GAME_MARK_REACHES)
+    end
     for _, reach in ipairs(GAME_MARK_REACHES) do
         local marks = ns.MinimapPins.findGameMarksAt(x, y, reach)
         if #marks > 0 then
             return marks
         end
     end
-    return {}
+    return EMPTY
 end
 
 ---@return number? x, number? y The cursor in pixels from the minimap's middle, up positive; nil off the minimap
@@ -637,6 +699,9 @@ end
 ---@return string[] kinds Each line's kind: "offer" or "turnIn", for its sign
 ---@return number[] questIds Each line's quest
 function MapHover.composeGameMarkLines(marks)
+    if not marks or #marks == 0 then
+        return EMPTY, EMPTY, EMPTY
+    end
     local lines, kinds, questIds = {}, {}, {}
     local function add(kind, line, questId)
         lines[#lines + 1] = line:gsub(" %- .*$", "")
@@ -660,20 +725,51 @@ function MapHover.composeGameMarkLines(marks)
     return lines, kinds, questIds
 end
 
+local minimapHoverCache = { at = -1 }
+
+local function getMinimapHoverEntries(now, isGameNaming, x, y)
+    local moveGen = ns.MinimapPins.shared and ns.MinimapPins.shared.moveGeneration or 0
+    local isShift = IsShiftKeyDown ~= nil and IsShiftKeyDown() == true
+    local qx = x and math.floor(x * 2 + 0.5) or false
+    local qy = y and math.floor(y * 2 + 0.5) or false
+    local cache = minimapHoverCache
+    if
+        ns.frameNumber > 0
+        and not isReporting
+        and now - cache.at < 0.25
+        and cache.qx == qx
+        and cache.qy == qy
+        and cache.isGameNaming == isGameNaming
+        and cache.moveGen == moveGen
+        and cache.isShift == isShift
+    then
+        return cache.lines, cache.kinds, cache.questIds, cache.quests
+    end
+    local marks = isGameNaming and x and ns.MinimapPins.findGameMarksAt and findGameMarksUnderCursor(x, y) or EMPTY
+    local lines, kinds, questIds = MapHover.composeGameMarkLines(marks)
+    local quests = findMinimapQuests(x, y)
+    cache.at, cache.qx, cache.qy = now, qx, qy
+    cache.isGameNaming, cache.moveGen, cache.isShift = isGameNaming, moveGen, isShift
+    cache.lines, cache.kinds, cache.questIds, cache.quests = lines, kinds, questIds, quests
+    return lines, kinds, questIds, quests
+end
+
 ---The minimap: added under whatever the game's own minimap tooltip lists, as it lists what is under the cursor.
 function MapHover.addMinimapLines(tooltip)
-    lastGameMinimapTooltip = GetTime and GetTime() or 0
+    local now = GetTime and GetTime() or 0
+    lastGameMinimapTooltip = now
+    if not ns.settings.shouldShowMinimapPins then
+        return
+    end
     -- The people whose "!" or "?" of the game's is under the cursor: what they offer, and what is handed in to them
     -- (with nothing of its own under the cursor the game has hidden its tooltip by now)
     local isGameNaming = tooltip:IsShown() == true and (tooltip:NumLines() or 0) > 0
     local x, y = getMinimapCursor()
-    local marks = isGameNaming and x and ns.MinimapPins.findGameMarksAt and findGameMarksUnderCursor(x, y) or {}
-    local lines, kinds, questIds = MapHover.composeGameMarkLines(marks)
+    local lines, kinds, questIds, quests = getMinimapHoverEntries(now, isGameNaming, x, y)
     -- Each quest as every listed quest: its sign, level, group mark and what it pays; its details while Shift is held
     for index, line in ipairs(lines) do
         ns.QuestTooltip.addListed(tooltip, line, questIds[index] or nil, kinds[index])
     end
-    local quests = findMinimapQuests()
     if #quests == 0 then
         if #lines > 0 then
             ns.QuestTooltip.addHint(tooltip)
@@ -706,7 +802,7 @@ function MapHover.updateMinimap()
     if now - lastGameMinimapTooltip < 0.25 then
         return -- the game's runs, and ours goes under it
     end
-    local quests = {}
+    local quests = EMPTY
     local focus = isOver and getMouseFocus() or nil
     if isOver and (focus == Minimap or focus == nil or not isOverPin(focus)) then
         quests = findMinimapQuests()
@@ -866,22 +962,83 @@ addMapClick = function()
     end
 end
 
+local hoverFrame
+
+---Wakes the hover check frame (e.g. when another addon stripped Minimap's OnEnter script).
+function MapHover.wake()
+    if hoverFrame and hoverFrame.Show and (not hoverFrame.IsShown or not hoverFrame:IsShown()) then
+        hoverFrame:Show()
+    end
+end
+
 function MapHover.create()
     addMapClick()
     local frame = CreateFrame("Frame")
-    -- (its own frame's event, so the modules' list stays as it is)
-    frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+    hoverFrame = frame
+    -- (its own frame's event, so the modules' list stays as it is; only registered while WorldMapFrame is shown)
     frame:SetScript("OnEvent", function(_, _, key, isDown)
         MapHover.handleModifierChange(key, isDown)
     end)
-    local elapsedSeconds = 0
-    frame:SetScript("OnUpdate", function(_, elapsed)
+    local elapsedSeconds, wasHoverActive = 0, false
+    local function wakeHover()
+        if frame.Show then
+            frame:Show()
+        end
+    end
+    local canSleep = false
+    if WorldMapFrame and WorldMapFrame.HookScript then
+        canSleep = true
+        WorldMapFrame:HookScript("OnShow", function()
+            if frame.RegisterEvent then
+                frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+            end
+            wakeHover()
+        end)
+        WorldMapFrame:HookScript("OnHide", function()
+            if frame.UnregisterEvent then
+                frame:UnregisterEvent("MODIFIER_STATE_CHANGED")
+            end
+            if isPeeking then
+                endPeek()
+            end
+            wakeHover() -- run one cleanup pass so any open map tooltip hides cleanly
+        end)
+        if WorldMapFrame:IsVisible() and frame.RegisterEvent then
+            frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+        end
+    elseif frame.RegisterEvent then
+        frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+    end
+    if Minimap and Minimap.HookScript then
+        Minimap:HookScript("OnEnter", wakeHover)
+        Minimap:HookScript("OnLeave", wakeHover)
+    else
+        canSleep = false
+    end
+    frame:SetScript("OnUpdate", function(self, elapsed)
         elapsedSeconds = elapsedSeconds + elapsed
         if elapsedSeconds >= CHECK_SECONDS then
             elapsedSeconds = 0
-            ns.Timing.measure("hover checks (map, minimap)", MapHover.updateBoth)
+            local active = (WorldMapFrame and WorldMapFrame:IsVisible())
+                or (Minimap and Minimap.IsMouseOver and Minimap:IsMouseOver())
+                or false
+            if active or wasHoverActive then
+                wasHoverActive = active
+                ns.Timing.measure("hover checks (map, minimap)", MapHover.updateBoth)
+            end
+            if canSleep and not active and not wasHoverActive and self and self.Hide then
+                self:Hide()
+            end
         end
     end)
+    if
+        canSleep
+        and frame.Hide
+        and not (WorldMapFrame and WorldMapFrame:IsVisible())
+        and not (Minimap and Minimap.IsMouseOver and Minimap:IsMouseOver())
+    then
+        frame:Hide()
+    end
     -- The game rebuilds its minimap tooltip every frame the cursor is on the minimap (Minimap_OnUpdate): ours
     -- goes in after it each time, so the two never fight
     if not isMinimapHooked and type(Minimap_OnUpdate) == "function" and hooksecurefunc then

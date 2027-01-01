@@ -310,19 +310,42 @@ local function isPressWanted()
     return ns.Log.isOpen() and #getAreaQuests() > 0
 end
 
+local PAD1_KEYS = { "PAD1" }
+
+local function syncPressWatch()
+    local isActive = ns.Gamepad.isGamepadUI() and WorldMapFrame ~= nil and WorldMapFrame:IsShown() == true
+    if not isActive and state.isPressBound and state.padButtons then
+        state.isPressBound = false
+        state.padButtons.setKeys(nil)
+    end
+    if state.pressWatcher then
+        state.pressWatcher:SetShown(isActive)
+    end
+end
+
 local function watchPress()
     if state.pressWatcher then
         return
     end
-    state.padButtons = ns.Gamepad.makePadButtons("OneMoreQuestMapPad", { "PAD1" }, 2, handlePadDown, handlePadUp)
+    state.padButtons = ns.Gamepad.makePadButtons("OneMoreQuestMapPad", PAD1_KEYS, 2, handlePadDown, handlePadUp)
+    -- Not parented to the map: the game's gamepad navigation walks the map's frames, and ours there would taint it
     state.pressWatcher = CreateFrame("Frame")
+    state.pressWatcher:Hide()
     state.pressWatcher:SetScript(
         "OnUpdate",
-        ns.Timing.timed("pad map press watch (each frame)", function()
+        ns.Timing.timed("pad map press watch (each frame)", function(watcher)
+            if not ns.Gamepad.isGamepadUI() or not WorldMapFrame or not WorldMapFrame:IsShown() then
+                if state.isPressBound then
+                    state.isPressBound = false
+                    state.padButtons.setKeys(nil)
+                end
+                watcher:Hide()
+                return
+            end
             local isWanted = isPressWanted() or state.holdTimer ~= nil -- (kept while held: the release is A's too)
             if isWanted ~= state.isPressBound then
                 state.isPressBound = isWanted
-                state.padButtons.setKeys(isWanted and { "PAD1" } or nil)
+                state.padButtons.setKeys(isWanted and PAD1_KEYS or nil)
             end
         end)
     )
@@ -340,14 +363,26 @@ end
 -- prompt, brings its cursor up, and RT goes on to our window. Addons cannot move that focus themselves: the game's
 -- navigation refuses them, as an action blocked.)
 
-local function create()
-    if state.isHooked or not WorldMapFrame or type(WorldMapFrame.ClickHoveredPins) ~= "function" then
+local function ensureInitialized()
+    if state.isHooked or not ns.Gamepad.isGamepadUI() then
+        return
+    end
+    if not WorldMapFrame or type(WorldMapFrame.ClickHoveredPins) ~= "function" then
         return
     end
     state.isHooked = true
     hooksecurefunc(WorldMapFrame, "ClickHoveredPins", handleMapClick)
-    WorldMapFrame:HookScript("OnHide", leaveMark)
+    WorldMapFrame:HookScript("OnShow", syncPressWatch)
+    WorldMapFrame:HookScript("OnHide", function()
+        leaveMark()
+        syncPressWatch()
+    end)
     watchPress()
+    syncPressWatch()
+end
+
+local function create()
+    ensureInitialized()
 end
 
 ns.registerModule({
@@ -355,7 +390,11 @@ ns.registerModule({
     create = create,
     needsWorldMap = true,
     events = {
-        INPUT_DEVICE_INTERFACE_TRANSITION = leaveMark,
+        INPUT_DEVICE_INTERFACE_TRANSITION = function()
+            leaveMark()
+            ensureInitialized()
+            syncPressWatch()
+        end,
         -- A fight: the map's A let go of (Gamepad.beforeCombat), a hold begun on it dropped (its release goes to the game)
         PLAYER_REGEN_DISABLED = function()
             if state.holdTimer then

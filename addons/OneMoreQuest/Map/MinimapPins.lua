@@ -47,7 +47,7 @@ local ZOOMED_OUT_ICON_SCALE, ICON_FULL_YARDS, ICON_SMALLEST_YARDS = 0.75, 150, 2
 -- are as on the map now: an area's fill is light anyway, and a marker covers a few pixels.)
 local RIM = 0.94 -- how far out a rim pin sits, as a fraction of the radius
 local MOVE_SECONDS = 0.05 -- how often to check whether anything the minimap shows has changed
-local FULL_MOVE_SECONDS = 1 -- and placed again in any case, as often as this
+local FULL_MOVE_SECONDS = 5 -- and placed again in any case, as often as this
 local STATE_STEP_PIXELS = 0.5 -- the player's moves, as the minimap shows them, that place the marks again
 -- The minimap's shape, from GetMinimapShape (Forever's own minimap answers SQUARE; minimap addons give theirs):
 -- for each quarter whether its edge is round. Quarters as LibDBIcon and HereBeDragons number them, up positive: 1 lower
@@ -117,6 +117,24 @@ local unitOffsetNorth, unitOffsetWest, unitContinentId -- the map's reckoning le
 local unitMismatchCount, MAX_UNIT_MISMATCHES = 0, 5 -- found not to agree with the map this often running: never used again
 local UNIT_POSITION_TOLERANCE_YARDS = 0.5
 local framePositionAt, frameNorth, frameWest, frameContinentId -- where the player is, read once a frame (getFramePosition)
+local perf = {
+    handoverGen = 0,
+    handoverAtGen = -1,
+    handoverBits = 0,
+    isInGroup = false,
+    partyColors = {},
+}
+Shared.moveGeneration = 0 -- bumped on move/refresh so MapHover can cache minimap lookups
+
+local function getFrameFacing()
+    local frameNumber = ns.frameNumber
+    if frameNumber > 0 and perf.facingAt == frameNumber then
+        return perf.facing
+    end
+    perf.facingAt = frameNumber
+    perf.facing = GetPlayerFacing and GetPlayerFacing() or nil
+    return perf.facing
+end
 
 ---Where the player is, for what is asked every frame (the land sliding, the game's own marks taking over): by the
 ---game's one call that says it in plain numbers, where that was found to agree with the map's reckoning
@@ -272,7 +290,7 @@ end
 
 ---@return number? facing Where the player faces, when the minimap turns with them
 local function getFacing()
-    return isMinimapRotating() and GetPlayerFacing and GetPlayerFacing() or nil
+    return isMinimapRotating() and getFrameFacing() or nil
 end
 
 ---@return boolean isHandedOver A turn-in's mark whose place is near enough that the game shows its own "?" there now
@@ -305,6 +323,47 @@ function MinimapPins.findGameMarksAt(x, y, radius)
     return found
 end
 
+---@return table[] marks The givers and turn-ins handed to the game's marks within the tightest reach in `reaches`
+function MinimapPins.findGameMarksAtAny(x, y, reaches)
+    local source = ns.frameNumber > 0 and #nearHandovers > 0 and nearHandovers or shownPlaces
+    if #source == 0 or not Minimap then
+        return {}
+    end
+    local position = ns.Geometry.getPlayerPosition()
+    if not position then
+        return {}
+    end
+    local viewRadius = getViewRadius()
+    local half = (Minimap:GetWidth() or 140) / 2
+    local facing = getFacing()
+    local bestTier = #reaches + 1
+    local found = {}
+    for index = 1, #source do
+        local shown = source[index]
+        if MinimapPins.isHandedOver(shown, position) then
+            local right, up = MinimapPins.getOffset(position, shown.place, viewRadius, facing, false)
+            if right then
+                local dx, dy = right * half - x, up * half - y
+                local distSq = dx * dx + dy * dy
+                for tier = 1, bestTier <= #reaches and bestTier or #reaches do
+                    local reach = reaches[tier]
+                    if distSq <= reach * reach then
+                        if tier < bestTier then
+                            bestTier = tier
+                            for clearIndex = #found, 1, -1 do
+                                found[clearIndex] = nil
+                            end
+                        end
+                        found[#found + 1] = shown.data
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return found
+end
+
 ---@return number bits Which marks near the player are handed to the game's "!" or "?" now, a bit each: read every
 ---frame, so a number, not a string (nothing made each frame for the garbage collector), and only of the marks near
 ---enough to matter (partitionNear): a far one is neither ours nor the game's to show
@@ -316,6 +375,14 @@ function MinimapPins.getHandoverBits()
     if not north then
         return -1
     end
+    if
+        ns.frameNumber > 0
+        and perf.handoverAtGen == perf.handoverGen
+        and perf.handoverNorth == north
+        and perf.handoverWest == west
+    then
+        return perf.handoverBits
+    end
     local bits, bit = 0, 1
     for index = 1, #nearHandovers do
         local shown = nearHandovers[index]
@@ -326,6 +393,7 @@ function MinimapPins.getHandoverBits()
         end
         bit = bit * 2
     end
+    perf.handoverAtGen, perf.handoverNorth, perf.handoverWest, perf.handoverBits = perf.handoverGen, north, west, bits
     return bits
 end
 
@@ -466,19 +534,25 @@ local function isSpotCanvasUsed(position, facing)
         and getViewRadius() > 0
 end
 
----@return string choices What the marks follow that changes with no redraw of its own: the quest in focus, the
----quest picked on the Available tab, and whether the quest givers are known yet
-local function getShownChoices()
-    local chosenAvailable = ns.Log and ns.Log.getChosenAvailableQuestId and ns.Log.getChosenAvailableQuestId()
+---@return any focusId, any focusedId, any chosenAvailable, boolean isReady What the marks follow that changes with no
+---redraw of its own: the quest in focus, the quest picked on the Available tab, and whether quest givers are ready
+local function readShownChoices()
+    local chosenAvailable = ns.Log and ns.Log.getChosenAvailableQuestId and ns.Log.getChosenAvailableQuestId() or false
     -- The quest in focus as the maps take it: the one selected in the quest window while it is open, else the followed one
-    local focused = ns.MapMarks.getFocusedQuestId and ns.MapMarks.getFocusedQuestId()
-    return tostring(ns.Focus.get())
-        .. ":"
-        .. tostring(focused)
-        .. ":"
-        .. tostring(chosenAvailable)
-        .. ":"
-        .. tostring(ns.Availability.isReady())
+    local focused = ns.MapMarks.getFocusedQuestId and ns.MapMarks.getFocusedQuestId() or false
+    return ns.Focus.get() or false, focused, chosenAvailable, ns.Availability.isReady() == true
+end
+
+---@return boolean changed Whether any of the four shown-choice scalars differ from composedAt
+local function haveShownChoicesChanged()
+    if not composedAt then
+        return true
+    end
+    local focusId, focusedId, chosenAvailable, isReady = readShownChoices()
+    return focusId ~= composedAt.choiceFocus
+        or focusedId ~= composedAt.choiceFocused
+        or chosenAvailable ~= composedAt.choiceAvailable
+        or isReady ~= composedAt.choiceReady
 end
 
 ---@return boolean isStale The zoom, the zone's map or the minimap's size changed since the minimap was laid out, or
@@ -528,14 +602,31 @@ end
 ---Every second: the minimap laid out again once the player has left the land it was laid out for (or the zoom, the
 ---zone or what is selected changed); within it, only whichever of a quest's places is the nearest is looked at.
 function MinimapPins.tick()
-    if not frame then
+    if not frame or not areMarksShown then
         return
     end
+    -- Fast path while standing still: avoid allocating a Geometry position table every second when zone, coords,
+    -- zoom, size, and shown choices are all unchanged.
+    local viewRadius = getViewRadius()
+    local width = Minimap:GetWidth() or 0
+    if composedAt and ns.frameNumber > 0 and not haveShownChoicesChanged() then
+        local north, west, continentId = getFramePosition()
+        local rawMapId = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        local zoneMapId = rawMapId and MinimapPins.getZoneMapId(rawMapId) or nil
+        if
+            north
+            and zoneMapId == composedAt.zoneMapId
+            and viewRadius == composedAt.viewRadius
+            and width == composedAt.width
+            and north == lastMove.north
+            and west == lastMove.west
+            and continentId == lastMove.continentId
+        then
+            return
+        end
+    end
     local position = ns.Geometry.getPlayerPosition()
-    if
-        MinimapPins.isCompositionStale(position, getViewRadius(), Minimap:GetWidth() or 0)
-        or getShownChoices() ~= (composedAt and composedAt.choices)
-    then
+    if MinimapPins.isCompositionStale(position, viewRadius, width) or haveShownChoicesChanged() then
         ns.MapPins.withoutView(refreshNow)
     elseif position and MinimapPins.followNearest(position) then
         partitionedAt = nil
@@ -795,6 +886,8 @@ local function chooseAndDress(isShown)
     MARK_SCALE = BASE_MARK_SCALE * math.max(0.5, math.min(2, tonumber(ns.settings.minimapMarkScale) or 1))
     shownPlaces, shownSpots, Shared.shownAreas = {}, {}, {}
     partitionedAt = nil -- what is near is told again for what is chosen now (by the placing this ends with)
+    perf.handoverGen = perf.handoverGen + 1
+    Shared.moveGeneration = Shared.moveGeneration + 1
     if isShown then
         local composedSpots, composedAreas
         shownPlaces, composedSpots, composedAreas, composedAt.validYards = MinimapPins.compose(getViewRadius())
@@ -805,19 +898,26 @@ local function chooseAndDress(isShown)
     dressPins()
 end
 
+local lastSlidNorth, lastSlidWest, lastSlidScale
+
 refreshNow = function()
     if not frame then
         return
     end
+    lastSlidNorth, lastSlidWest, lastSlidScale = nil, nil, nil
     readRotating()
     local position = ns.Geometry.getPlayerPosition()
+    local choiceFocus, choiceFocused, choiceAvailable, choiceReady = readShownChoices()
     composedAt = {
         zoneMapId = position and MinimapPins.getZoneMapId(position.uiMapId) or nil,
         north = position and position.north,
         west = position and position.west,
         viewRadius = getViewRadius(),
         width = Minimap:GetWidth() or 0,
-        choices = getShownChoices(),
+        choiceFocus = choiceFocus,
+        choiceFocused = choiceFocused,
+        choiceAvailable = choiceAvailable,
+        choiceReady = choiceReady,
         isOnCanvas = isSpotCanvasUsed(position, getFacing()),
         validYards = math.huge,
         dataKey = ns.MapPins.getDataKey(),
@@ -826,6 +926,7 @@ refreshNow = function()
     -- With the marks off nothing of ours is on the minimap: not the player's arrow and the party's dots either, drawn
     -- again only to lie over our marks (the game's own show), and nothing is placed at every frame (the OnUpdate)
     areMarksShown = isShown
+    frame:SetShown(isShown)
     if ringFrame then
         ringFrame:SetShown(isShown)
     end
@@ -847,13 +948,14 @@ refreshNow = function()
     end
 end
 
-local FOREIGN_SCAN_SECONDS = 0.5 -- how often other addons' pins are looked for
+local FOREIGN_SCAN_SECONDS = 2.0 -- how often other addons' pins are looked for
 -- The game hands a frame's children over all at once, as values on Lua's stack, which holds a few thousand: a minimap
 -- another addon has filled past that ("stack overflow", at every move) is not looked through at all, and our marks
 -- then keep clear of the player and the party alone
 local MAX_SCANNED_CHILDREN = 1000
 local foreignPins, foreignCount = {}, 0 -- other addons' pins as last looked for: { x, y, radius, west, north } each
 local foreignScannedAt, foreignScannedFor -- when (GetTime), and at what zoom (pixels a yard), they were looked for
+local foreignChildCount = -1 -- Minimap:GetNumChildren() at last scan, to detect new pins when standing still
 local clearPoints, playerPoint, partyPoints = {}, { x = 0, y = 0, radius = PLAYER_CLEAR, unit = "player" }, {}
 local memberPlace = {} -- a party member's place in the world, while it is put on the minimap (reused)
 
@@ -866,6 +968,7 @@ local function addForeignPins(scale, centerX, centerY, ...)
             child
             and child ~= frame
             and child ~= ringFrame
+            and not (child.IsForbidden and child:IsForbidden())
             and not child.mark
             and not child.isOurs
             and child:IsShown()
@@ -958,6 +1061,7 @@ local function updateForeignPins(position, viewRadius, radius, facing)
     local centerX, centerY = Minimap:GetCenter()
     local childCount = Minimap.GetNumChildren and Minimap:GetNumChildren()
     childCount = type(childCount) == "number" and childCount or 0
+    foreignChildCount = childCount
     if centerX and Minimap.GetChildren and childCount <= MAX_SCANNED_CHILDREN then
         addForeignPins(scale, centerX, centerY, Minimap:GetChildren())
     end
@@ -1052,18 +1156,24 @@ function MinimapPins.turnArrow()
     if not playerArrow then
         return
     end
-    local isRotating = isMinimapRotating()
-    local facing = GetPlayerFacing and GetPlayerFacing()
-    -- (every frame: the game is asked to turn, show or hide it only when that changes)
-    if not isRotating and type(facing) ~= "number" then
-        if playerArrow.isShownNow ~= false then
-            playerArrow.isShownNow = false
-            playerArrow:Hide()
-        end
+    local frameNumber = ns.frameNumber
+    if frameNumber > 0 and perf.turnArrowAt == frameNumber then
         return
     end
-    -- A minimap turning with the player keeps the arrow pointing up
-    local turn = isRotating and 0 or facing
+    perf.turnArrowAt = frameNumber
+    local isRotating = isMinimapRotating()
+    local turn = 0
+    if not isRotating then
+        local facing = getFrameFacing()
+        if type(facing) ~= "number" then
+            if playerArrow.isShownNow ~= false then
+                playerArrow.isShownNow = false
+                playerArrow:Hide()
+            end
+            return
+        end
+        turn = facing
+    end
     if playerArrow.turn ~= turn then
         playerArrow.turn = turn
         playerArrow:SetRotation(turn)
@@ -1072,6 +1182,30 @@ function MinimapPins.turnArrow()
         playerArrow.isShownNow = true
         playerArrow:Show()
     end
+end
+
+local function getPartyMemberColor(unit)
+    local guid = UnitGUID and UnitGUID(unit) or false
+    local cached = perf.partyColors[unit]
+    if cached and cached.guid == guid then
+        return cached.r, cached.g, cached.b
+    end
+    local red, green, blue = 1, 1, 1
+    local _, classFile = UnitClass(unit)
+    local color = classFile
+        and (
+            C_ClassColor and C_ClassColor.GetClassColor(classFile)
+            or RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        )
+    if color then
+        red, green, blue = color.r, color.g, color.b
+    end
+    if not cached then
+        cached = {}
+        perf.partyColors[unit] = cached
+    end
+    cached.guid, cached.r, cached.g, cached.b = guid, red, green, blue
+    return red, green, blue
 end
 
 ---Over everything of ours, so nothing hides them and nothing steps aside for them: the player's arrow, and each
@@ -1092,16 +1226,7 @@ function MinimapPins.drawParty(clear)
                 ns.Widgets.setAtlas(member, "PlayerPartyBlip")
                 members[count] = member
             end
-            local red, green, blue = 1, 1, 1
-            local _, classFile = UnitClass(point.unit)
-            local color = classFile
-                and (
-                    C_ClassColor and C_ClassColor.GetClassColor(classFile)
-                    or RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                )
-            if color then
-                red, green, blue = color.r, color.g, color.b
-            end
+            local red, green, blue = getPartyMemberColor(point.unit)
             member:SetVertexColor(red, green, blue, 1)
             member:SetSize(MEMBER_ICON_SIZE, MEMBER_ICON_SIZE)
             ns.Widgets.place(member, "CENTER", Minimap, "CENTER", point.x, point.y)
@@ -1393,6 +1518,7 @@ local function partitionNear(position, viewRadius)
     end
     nearNodeCount = ns.GatheringSpots.collectNear(position, limit, nearNodes)
     nodeGeneration = nodeGeneration + 1
+    perf.handoverGen = perf.handoverGen + 1
     partitionedAt = partitionedAt or {}
     partitionedAt.trackedKey = ns.GatheringSpots.getTrackedKey()
     partitionedAt.hasPosition, partitionedAt.viewRadius = position ~= nil, viewRadius
@@ -1518,9 +1644,24 @@ end
 ---everything on the land was placed by: within half a yard, it slides the land between moves (MinimapPins.slide);
 ---further off than that it is not the same reckoning on this client, and is never used.
 local function checkUnitPosition(position)
+    if not position or not UnitPosition then
+        unitOffsetNorth = nil
+        framePositionAt = nil
+        return
+    end
+    local now = GetTime and GetTime() or 0
+    if
+        ns.frameNumber > 0
+        and unitOffsetNorth ~= nil
+        and perf.unitCheckedZone == position.uiMapId
+        and perf.unitCheckedAt ~= nil
+        and now - perf.unitCheckedAt < 2
+    then
+        return
+    end
     unitOffsetNorth = nil
     framePositionAt = nil -- (what was read this frame is read again: by the map's reckoning unless they agree)
-    if unitMismatchCount >= MAX_UNIT_MISMATCHES or not position or not UnitPosition then
+    if unitMismatchCount >= MAX_UNIT_MISMATCHES then
         return
     end
     local isFine, north, west, _, continentId = pcall(UnitPosition, "player")
@@ -1542,6 +1683,7 @@ local function checkUnitPosition(position)
     end
     unitMismatchCount = 0
     unitOffsetNorth, unitOffsetWest, unitContinentId = offsetNorth, offsetWest, continentId
+    perf.unitCheckedAt, perf.unitCheckedZone = now, position.uiMapId
 end
 
 ---@return boolean isStale The marks were chosen, and the spawn icons sized, for a zoom, a size of the minimap and a
@@ -1805,14 +1947,15 @@ local function showSpotsMoveByMove(spotPlaces, viewRadius, radius, half)
             place.x, place.y = stepBesideMarks(place.x, place.y, half, markCircles, iconRoom)
         end
     end
-    drawnSpots = {}
-    areDrawnSpotsStale = false
+    areDrawnSpotsStale = true
     for nearIndex = 1, #nearSpots do
         local spotIndex = nearSpots[nearIndex]
-        local shown = shownSpots[spotIndex]
         local spot = spots[spotIndex]
         local place = spotPlaces[spotIndex]
         spot.isIn = place ~= nil
+        if place then
+            spot.moveX, spot.moveY = place.x, place.y
+        end
         for _, texture in ipairs(spot.textures or {}) do
             if place then
                 ns.Widgets.place(texture, "CENTER", Minimap, "CENTER", place.x, place.y)
@@ -1822,15 +1965,6 @@ local function showSpotsMoveByMove(spotPlaces, viewRadius, radius, half)
                 texture:Hide()
             end
         end
-        if place then
-            drawnSpots[#drawnSpots + 1] = {
-                x = place.x,
-                y = place.y,
-                radius = SPOT_HOVER_RADIUS,
-                questId = shown.questId,
-                isFocused = shown.isFocused,
-            }
-        end
     end
 end
 
@@ -1839,6 +1973,8 @@ end
 ---rim, the party's dots, the area edges cut round all of these. The land itself, with everything that stands on
 ---it, is slid every frame (MinimapPins.slide) and laid out only when it is chosen (refreshNow).
 function MinimapPins.move()
+    Shared.moveGeneration = Shared.moveGeneration + 1
+    lastSlidNorth, lastSlidWest, lastSlidScale = nil, nil, nil
     local position = ns.Geometry.getPlayerPosition()
     local viewRadius = getViewRadius()
     local width = Minimap:GetWidth()
@@ -1891,17 +2027,26 @@ local function composeDrawnSpots()
     if not lastMove.north then
         return composed
     end
-    local pixelsPerYard = lastMove.radius / lastMove.viewRadius
+    local isOnCanvas = lastMove.isOnCanvas
+    local pixelsPerYard = isOnCanvas and (lastMove.radius / lastMove.viewRadius) or 0
     for spotIndex, shown in ipairs(shownSpots) do
         local spot = spots[spotIndex]
         if spot and spot.isIn then
-            composed[#composed + 1] = {
-                x = (lastMove.west - spot.west) * pixelsPerYard,
-                y = (spot.north - lastMove.north) * pixelsPerYard,
-                radius = SPOT_HOVER_RADIUS,
-                questId = shown.questId,
-                isFocused = shown.isFocused,
-            }
+            local x, y
+            if isOnCanvas then
+                x, y = (lastMove.west - spot.west) * pixelsPerYard, (spot.north - lastMove.north) * pixelsPerYard
+            else
+                x, y = spot.moveX, spot.moveY
+            end
+            if x and y then
+                composed[#composed + 1] = {
+                    x = x,
+                    y = y,
+                    radius = SPOT_HOVER_RADIUS,
+                    questId = shown.questId,
+                    isFocused = shown.isFocused,
+                }
+            end
         end
     end
     return composed
@@ -1922,6 +2067,10 @@ function MinimapPins.slide()
         return
     end
     local pixelsPerYard = lastMove.radius / lastMove.viewRadius
+    if north == lastSlidNorth and west == lastSlidWest and pixelsPerYard == lastSlidScale then
+        return
+    end
+    lastSlidNorth, lastSlidWest, lastSlidScale = north, west, pixelsPerYard
     placeCanvas(spotCanvas, north, west, pixelsPerYard)
     if lastMove.isAreaCanvas then
         placeCanvas(Shared.fillCanvas, north, west, pixelsPerYard)
@@ -1953,8 +2102,10 @@ end
 -- here: compared 20 times a second without making anything new
 local lastState = {}
 local NO_UNITS = {} -- shared, never filled: alone, no table is made
-local SLOW_STATE_LOOKS = 5 -- of so many looks, one also asks what seldom changes
+local SLOW_STATE_LOOKS = 20 -- 1 Hz fallback; zoom, rotateMinimap CVar, and UI scale wake immediately via events
 local slowStateCount = SLOW_STATE_LOOKS
+local PARTY_STATE_LOOKS = 4 -- throttle group member position polls to 5 Hz instead of 20 Hz
+local partyStateCount = PARTY_STATE_LOOKS
 
 ---@return boolean changed What seldom changes changed: the minimap's size, scale, shape and zoom and whether it turns.
 ---Asked a few times a second (the zoom says so itself besides: MINIMAP_UPDATE_ZOOM); where no frames run (the
@@ -1989,7 +2140,7 @@ local function hasPlayerMoved()
     local playerNorth, playerWest = getFramePosition()
     local north = playerNorth and math.floor(playerNorth / step + 0.5) or false
     local west = playerNorth and math.floor(playerWest / step + 0.5) or false
-    local facing = lastState.isRotating and GetPlayerFacing and math.floor((GetPlayerFacing() or 0) * 1000 + 0.5)
+    local facing = lastState.isRotating and getFrameFacing() and math.floor((getFrameFacing() or 0) * 1000 + 0.5)
         or false
     local changed = north ~= lastState.north or west ~= lastState.west or facing ~= lastState.facing
     lastState.north, lastState.west, lastState.facing = north, west, facing
@@ -1998,8 +2149,21 @@ end
 
 ---@return boolean changed The party's places changed, a member at a time (alone, nothing looked up)
 local function hasPartyMoved()
+    local inGroup = ns.frameNumber > 0 and perf.isInGroup or (IsInGroup ~= nil and IsInGroup() == true)
+    if not inGroup then
+        if lastState.partyCount and lastState.partyCount ~= 0 then
+            lastState.partyCount = 0
+            return true
+        end
+        return false
+    end
+    partyStateCount = partyStateCount + 1
+    if partyStateCount < PARTY_STATE_LOOKS and ns.frameNumber ~= 0 then
+        return false
+    end
+    partyStateCount = 0
     local changed = false
-    local units = IsInGroup and not IsInGroup() and NO_UNITS or ns.Party.getUnits()
+    local units = ns.Party.getUnits()
     local uiMapId = #units > 0 and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     local count = 0
     for _, unit in ipairs(uiMapId and units or NO_UNITS) do
@@ -2052,6 +2216,27 @@ function MinimapPins.create()
     playerArrow:SetTexture("Interface\\Minimap\\MinimapArrow")
     playerArrow:SetSize(PLAYER_ARROW_SIZE, PLAYER_ARROW_SIZE)
     playerArrow:SetPoint("CENTER", Minimap, "CENTER", 0, 0)
+    perf.isInGroup = IsInGroup ~= nil and IsInGroup() == true
+    if frame.RegisterEvent and frame.SetScript then
+        frame:RegisterEvent("CVAR_UPDATE")
+        frame:RegisterEvent("UI_SCALE_CHANGED")
+        frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+        frame:SetScript("OnEvent", function(_, event, arg1)
+            if event == "CVAR_UPDATE" then
+                if arg1 == "rotateMinimap" then
+                    slowStateCount = SLOW_STATE_LOOKS
+                    elapsedSeconds = MOVE_SECONDS
+                end
+            elseif event == "UI_SCALE_CHANGED" then
+                slowStateCount = SLOW_STATE_LOOKS
+            elseif event == "GROUP_ROSTER_UPDATE" then
+                perf.isInGroup = IsInGroup ~= nil and IsInGroup() == true
+                for key in pairs(perf.partyColors) do
+                    perf.partyColors[key] = nil
+                end
+            end
+        end)
+    end
     local sinceFullMove, lastHandover = 0, nil
     frame:SetScript(
         "OnUpdate",
@@ -2071,8 +2256,17 @@ function MinimapPins.create()
             sinceFullMove = sinceFullMove + elapsed
             if elapsedSeconds >= MOVE_SECONDS then
                 elapsedSeconds = 0
-                -- Placed again only when something it shows changed, as HereBeDragons does, and once a second anyway
-                if MinimapPins.hasStateChanged() or sinceFullMove >= FULL_MOVE_SECONDS then
+                if Minimap.IsMouseOver and Minimap:IsMouseOver() and ns.MapHover and ns.MapHover.wake then
+                    ns.MapHover.wake()
+                end
+                local isFullDue = sinceFullMove >= FULL_MOVE_SECONDS
+                if isFullDue then
+                    sinceFullMove = 0
+                end
+                -- Placed again only when something it shows changed (or another addon added/removed minimap pins).
+                local childCount = isFullDue and Minimap.GetNumChildren and Minimap:GetNumChildren()
+                local hasForeignChange = isFullDue and type(childCount) == "number" and childCount ~= foreignChildCount
+                if MinimapPins.hasStateChanged() or hasForeignChange then
                     sinceFullMove = 0
                     ns.Timing.measure("minimap marks placed", MinimapPins.move)
                 end

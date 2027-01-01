@@ -424,10 +424,46 @@ local isLoggedIn = false
 ---@field prune fun(isInLog: table<number, boolean>?)? Keeps the saved file small: drops what was kept for quests
 ---done with. isInLog is nil while the quest log may not have been read yet.
 local modules = {}
+-- Pre-indexed dispatch tables built at registerModule time so ticks, events, and change checks iterate only the
+-- handful of modules that participate (4 tick, 5 changes, 0-2 per event) instead of linearly scanning all 46.
+local MODULE_MOMENTS = { "create", "invalidate", "refresh", "tick", "afterCombat", "prune" }
+local modulesByMoment = {}
+local eventModules = {} -- [event] = { { module = module, handler = fn }, ... }
+local changeModules = {} -- [event] = { fn, ... }
 
 ---@param module Module
 function ns.registerModule(module)
     modules[#modules + 1] = module
+    for _, moment in ipairs(MODULE_MOMENTS) do
+        if module[moment] then
+            local list = modulesByMoment[moment]
+            if not list then
+                list = {}
+                modulesByMoment[moment] = list
+            end
+            list[#list + 1] = module
+        end
+    end
+    if module.events then
+        for event, handler in pairs(module.events) do
+            local list = eventModules[event]
+            if not list then
+                list = {}
+                eventModules[event] = list
+            end
+            list[#list + 1] = { module = module, handler = handler }
+        end
+    end
+    if module.changes then
+        for event, check in pairs(module.changes) do
+            local list = changeModules[event]
+            if not list then
+                list = {}
+                changeModules[event] = list
+            end
+            list[#list + 1] = check
+        end
+    end
 end
 
 ---@return Module[] modules Every registered module, in order (to read, for tests and diagnostics)
@@ -483,16 +519,19 @@ end
 
 ---Runs one moment's handler of every module that has one, in order.
 local function runModules(moment, ...)
-    for _, module in ipairs(modules) do
-        if module[moment] then
-            if moment ~= "tick" then
-                ns.noteActivity(moment) -- (the module's name only matters with the moment: kept cheap)
-            end
-            if Timing.isRecording then
-                Timing.measure(moment .. " " .. module.name, callSafely, module[moment], ...)
-            else
-                callSafely(module[moment], ...)
-            end
+    local list = modulesByMoment[moment]
+    if not list then
+        return
+    end
+    for index = 1, #list do
+        local module = list[index]
+        if moment ~= "tick" then
+            ns.noteActivity(moment) -- (the module's name only matters with the moment: kept cheap)
+        end
+        if Timing.isRecording then
+            Timing.measure(moment .. " " .. module.name, callSafely, module[moment], ...)
+        else
+            callSafely(module[moment], ...)
         end
     end
 end
@@ -513,7 +552,11 @@ end
 
 function ns.emit(message, ...)
     ns.noteActivity(message)
-    for _, handler in ipairs(listeners[message] or {}) do
+    local list = listeners[message]
+    if not list then
+        return
+    end
+    for _, handler in ipairs(list) do
         if Timing.isRecording then
             Timing.measure("message " .. message, callSafely, handler, ...)
         else
@@ -525,23 +568,32 @@ end
 ---Events arrive in bursts, so they share one redraw of everything.
 local queueRefresh
 local refreshCount, countAtLastArrival, isSlowRefreshQueued = 0, 0, false -- redraws so far; the slow lane's state
+local cachedCharacterKey, cachedOldCharacterKey -- character name/surname/realm never change during a session
+
 ---@return string key This character's key in the saved records: its name, its surname, its realm. WoW: Forever
 ---characters have surnames, and many share a first name: the game's UnitName answers the surname second (not a
 ---realm), and keyed by the first name alone, characters sharing it shared one chronicle (issue #5).
 ---@return string oldKey The key before: the first name and the realm
 local function getCharacterKey()
+    if ns.frameNumber > 0 and cachedCharacterKey then
+        return cachedCharacterKey, cachedOldCharacterKey
+    end
     local getName = UnitNameUnmodified or UnitName
     local name, surname
     if getName then
         name, surname = getName("player")
     end
+    local realm = GetRealmName and GetRealmName() or "?"
+    local hasName = type(name) == "string" and name ~= "" and name ~= "?"
     name = name or "?"
-    local oldKey = name .. "-" .. (GetRealmName and GetRealmName() or "?")
-    if type(surname) ~= "string" or surname == "" then
-        return oldKey, oldKey
+    local oldKey = name .. "-" .. realm
+    local key = (type(surname) == "string" and surname ~= "") and (name .. "-" .. surname .. "-" .. realm) or oldKey
+    if ns.frameNumber > 0 and hasName and realm ~= "?" then
+        cachedCharacterKey, cachedOldCharacterKey = key, oldKey
     end
-    return name .. "-" .. surname .. "-" .. (GetRealmName and GetRealmName() or "?"), oldKey
+    return key, oldKey
 end
+ns.getCharacterKey = getCharacterKey
 
 ---@return table records The part of a saved setting that belongs to this character, created on first use: for
 ---what differs between characters (kills counted, quests givers offered)
@@ -603,40 +655,58 @@ function ns.queueRefresh()
 end
 
 local REFRESH_SHARE_MILLISECONDS = 3 -- a frame's share of a redraw of everything: past it, the rest waits a frame
+local activeRefreshGeneration, activeRefreshIndex = 0, 0
 
 ---The redraw of everything, shared out over frames. The tracker, the quest window, the map's marks and the minimap
 ---are each thousands of calls into the game: all in one frame they were a hitch at every kill that counted. Each
 ---module is drawn in turn; once a frame has spent its share, the modules left are drawn in the next. A newer redraw
 ---takes over from one still under way (it draws everything anyway). Where the game gives no clock (the tests), all
 ---at once.
-local function runRefreshes()
-    local generation = refreshCount
-    local index = 0
-    local function step()
-        if generation ~= refreshCount then
-            return
-        end
-        local started = debugprofilestop and debugprofilestop() or nil
-        while index < #modules do
-            index = index + 1
-            local module = modules[index]
-            if module.refresh then
-                -- (loud until it has drawn once since: a redraw taken over by a newer one leaves its modules loud)
-                local isQuiet = not module.isLoudPending
-                module.isLoudPending = nil
-                if Timing.isRecording then
-                    Timing.measure("refresh " .. module.name, callSafely, module.refresh, isQuiet)
-                else
-                    callSafely(module.refresh, isQuiet)
-                end
-                if started and index < #modules and debugprofilestop() - started >= REFRESH_SHARE_MILLISECONDS then
-                    C_Timer.After(0, step)
-                    return
-                end
+local function stepRefreshes()
+    if activeRefreshGeneration ~= refreshCount then
+        return
+    end
+    local started = debugprofilestop and debugprofilestop() or nil
+    while activeRefreshIndex < #modules do
+        activeRefreshIndex = activeRefreshIndex + 1
+        local module = modules[activeRefreshIndex]
+        if module.refresh then
+            -- (loud until it has drawn once since: a redraw taken over by a newer one leaves its modules loud)
+            local isQuiet = not module.isLoudPending
+            module.isLoudPending = nil
+            if Timing.isRecording then
+                Timing.measure("refresh " .. module.name, callSafely, module.refresh, isQuiet)
+            else
+                callSafely(module.refresh, isQuiet)
+            end
+            if
+                started
+                and activeRefreshIndex < #modules
+                and debugprofilestop() - started >= REFRESH_SHARE_MILLISECONDS
+            then
+                C_Timer.After(0, stepRefreshes)
+                return
             end
         end
     end
-    step()
+end
+
+local function runRefreshes()
+    activeRefreshGeneration = refreshCount
+    activeRefreshIndex = 0
+    stepRefreshes()
+end
+
+local function runQueuedRefresh()
+    isRefreshQueued = false
+    refreshCount = refreshCount + 1
+    -- (quiet: nothing but the quest log's own news has asked for a redraw since every module last drew)
+    local isQuiet = true
+    for _, module in ipairs(modules) do
+        isQuiet = isQuiet and not module.isLoudPending
+    end
+    runModules("invalidate", isQuiet)
+    runRefreshes()
 end
 
 function queueRefresh()
@@ -644,17 +714,14 @@ function queueRefresh()
         return
     end
     isRefreshQueued = true
-    C_Timer.After(REFRESH_DELAY_SECONDS, function()
-        isRefreshQueued = false
-        refreshCount = refreshCount + 1
-        -- (quiet: nothing but the quest log's own news has asked for a redraw since every module last drew)
-        local isQuiet = true
-        for _, module in ipairs(modules) do
-            isQuiet = isQuiet and not module.isLoudPending
-        end
-        runModules("invalidate", isQuiet)
-        runRefreshes()
-    end)
+    C_Timer.After(REFRESH_DELAY_SECONDS, runQueuedRefresh)
+end
+
+local function runSlowRefresh()
+    isSlowRefreshQueued = false
+    if refreshCount == countAtLastArrival then
+        queueRefresh()
+    end
 end
 
 ---A redraw once a burst of data has settled; none when another redraw ran after its last arrival.
@@ -664,27 +731,22 @@ local function queueSlowRefresh()
         return
     end
     isSlowRefreshQueued = true
-    C_Timer.After(SLOW_REFRESH_DELAY_SECONDS, function()
-        isSlowRefreshQueued = false
-        if refreshCount == countAtLastArrival then
-            queueRefresh()
-        end
-    end)
+    C_Timer.After(SLOW_REFRESH_DELAY_SECONDS, runSlowRefresh)
 end
 
 ---@return boolean changed Whether a redrawing event changed anything drawn: yes unless every module that checks it
 ---says no. Every check runs, so each keeps what it last saw.
 local function hasChanged(event, ...)
-    local isChecked, changed = false, false
-    for _, module in ipairs(modules) do
-        local check = module.changes and module.changes[event]
-        if check then
-            isChecked = true
-            local isFine, hasChangedHere = callSafely(check, ...)
-            changed = not isFine or hasChangedHere or changed -- (a check that failed cannot say no)
-        end
+    local checks = changeModules[event]
+    if not checks then
+        return true
     end
-    return changed or not isChecked
+    local changed = false
+    for index = 1, #checks do
+        local isFine, hasChangedHere = callSafely(checks[index], ...)
+        changed = not isFine or hasChangedHere or changed -- (a check that failed cannot say no)
+    end
+    return changed
 end
 
 ---The player moves, so distances and the minimap are redrawn every second.
@@ -692,9 +754,18 @@ local function handleTick()
     runModules("tick")
 end
 
+local eventFrame
+
+local function runTidySavedData()
+    pcall(ns.tidySavedData)
+end
+
 local function handlePlayerLogin()
     isLoggedIn = true
     ns.isLoggedIn = true -- (for the modules: what is drawn exists from now on)
+    if eventFrame and eventFrame.UnregisterEvent then
+        eventFrame:UnregisterEvent("PLAYER_LOGIN") -- one-shot startup event
+    end
     if not ns.Database.isAvailable() then
         ns.print(ns.L("QuestieDB is not loaded, so quests cannot be grouped by location."))
     end
@@ -708,9 +779,7 @@ local function handlePlayerLogin()
     end
     -- Every module, in order (every addon has loaded by now: translation addons, map addons)
     runModules("create")
-    C_Timer.After(TIDY_DELAY_SECONDS, function()
-        pcall(ns.tidySavedData)
-    end)
+    C_Timer.After(TIDY_DELAY_SECONDS, runTidySavedData)
     C_Timer.NewTicker(POSITION_REFRESH_SECONDS, handleTick)
 end
 
@@ -719,17 +788,17 @@ for _, event in ipairs(REFRESH_EVENTS) do
     isRefreshEvent[event] = true
 end
 
-local eventFrame
-
 ---Listens to every game event a module handles, besides those that redraw. Once all the addon's files have run,
 ---so every module has registered. An event this client does not have (one renamed in another version of the game)
 ---is left out: registering it would stop the addon loading.
 local function registerModuleEvents()
     local isEventValid = C_EventUtils and C_EventUtils.IsEventValid
     for _, module in ipairs(modules) do
-        for event in pairs(module.events or {}) do
-            if not isEventValid or isEventValid(event) then
-                pcall(eventFrame.RegisterEvent, eventFrame, event)
+        if module.events then
+            for event in pairs(module.events) do
+                if not isEventValid or isEventValid(event) then
+                    pcall(eventFrame.RegisterEvent, eventFrame, event)
+                end
             end
         end
     end
@@ -787,31 +856,31 @@ local function handleEvent(_, event, ...)
     elseif event == "PLAYER_REGEN_ENABLED" then
         runModules("afterCombat")
     end
-    for _, module in ipairs(modules) do
-        local handler = module.events and module.events[event]
-        if handler then
+    local handlers = eventModules[event]
+    if handlers then
+        for index = 1, #handlers do
+            local entry = handlers[index]
             if Timing.isRecording then
-                Timing.measure(event .. " " .. module.name, callSafely, handler, ...)
+                Timing.measure(event .. " " .. entry.module.name, callSafely, entry.handler, ...)
             else
-                callSafely(handler, ...)
+                callSafely(entry.handler, ...)
             end
         end
     end
-    if
-        isRefreshEvent[event]
-        and (
+    if isRefreshEvent[event] then
+        if
             Timing.isRecording and Timing.measure("change check " .. event, hasChanged, event, ...)
             or not Timing.isRecording and hasChanged(event, ...)
-        )
-    then
-        Timing.noteCause("everything redrawn", event)
-        if not QUIET_REFRESH_EVENTS[event] then
-            markLoud()
-        end
-        if SLOW_REFRESH_EVENTS[event] then
-            queueSlowRefresh()
-        else
-            queueRefresh()
+        then
+            Timing.noteCause("everything redrawn", event)
+            if not QUIET_REFRESH_EVENTS[event] then
+                markLoud()
+            end
+            if SLOW_REFRESH_EVENTS[event] then
+                queueSlowRefresh()
+            else
+                queueRefresh()
+            end
         end
     end
 end
