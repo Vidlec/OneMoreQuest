@@ -507,6 +507,16 @@ SettingsPage.SECTIONS = {
                 },
             },
             {
+                title = "Quest page",
+                options = {
+                    {
+                        key = "shouldShowChainPrizeFirst",
+                        label = "Chain rewards at the top",
+                        note = "What is left in a quest's chain, and the reward at its end, at the top of the quest's page. Off: with the chain's steps, further down.",
+                    },
+                },
+            },
+            {
                 title = "Quest lists",
                 options = {
                     {
@@ -774,6 +784,14 @@ SettingsPage.SECTIONS = {
                                 note = "The game's own markers and areas for your quests, on the map and the minimap. OneMoreQuest still marks the quests to pick up.",
                             },
                         },
+                    },
+                    {
+                        key = "shouldMarkUntrackedQuests",
+                        label = "Mark untracked quests too",
+                        note = "Each quest in your log has its mark on the map and the minimap. Areas and spawn markers stay with the quests you track.",
+                        isAvailable = function()
+                            return ns.QuestState.areLogQuestsMarked()
+                        end,
                     },
                     {
                         key = "shouldShowAvailableOnMap",

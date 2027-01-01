@@ -177,6 +177,41 @@ function QuestState.getShownOnMapQuestIds()
     return questIds
 end
 
+---@return boolean isMarkOnly A quest whose mark alone the maps show, no area and no spawn: one of the log neither
+---tracked nor ready to hand in, while the player has those marked too (shouldMarkUntrackedQuests)
+function QuestState.isMarkOnly(questId)
+    if not (ns.settings.shouldMarkUntrackedQuests and QuestState.areLogQuestsMarked()) then
+        return false
+    end
+    if QuestState.getWatchNumbers()[questId] or not QuestState.isInLog(questId) then
+        return false
+    end
+    local quest = QuestState.getQuest(questId)
+    return quest ~= nil and not quest.isComplete
+end
+
+---@param focusedQuestId number? The quest in focus, which has its mark even where nothing else would show it
+---@return number[] questIds The quests with a mark on the map and the minimap: those shown there in full
+---(getShownOnMapQuestIds), then those with their mark alone (isMarkOnly), then the one in focus. Each once.
+function QuestState.getMarkedQuestIds(focusedQuestId)
+    local questIds = QuestState.getShownOnMapQuestIds()
+    local isFocusedListed = false
+    if ns.settings.shouldMarkUntrackedQuests then
+        for _, questId in ipairs(QuestState.getLogQuestIds()) do
+            if QuestState.isMarkOnly(questId) then
+                questIds[#questIds + 1] = questId
+            end
+        end
+    end
+    for _, questId in ipairs(questIds) do
+        isFocusedListed = isFocusedListed or questId == focusedQuestId
+    end
+    if not isFocusedListed and QuestState.isShownOnMapForFocusOnly(focusedQuestId) then
+        questIds[#questIds + 1] = focusedQuestId
+    end
+    return questIds
+end
+
 ---@return boolean isForFocusOnly A quest of the log the maps show only while it is in focus: one not tracked, selected
 ---in the quest list or followed. Never while the log's quests are left to the game's markers.
 function QuestState.isShownOnMapForFocusOnly(questId)
@@ -201,14 +236,27 @@ end
 ---@field englishTitle string As the game gives it
 ---@field level number
 ---@field isComplete boolean Every objective is done, the quest only has to be handed in
----@field objectives { label: string, text: string?, shownLabel: string, shownText: string?, type: string, isFinished: boolean, fulfilled: number, required: number }[]
----label and text as the game writes them, for matching; shownLabel and shownText as shown (translated when they can be)
+---@field objectives { label: string, text: string?, shownLabel: string, shownText: string?, type: string, isFinished: boolean, fulfilled: number, required: number, isWordsOnly: boolean }[]
+---label and text as the game writes them, for matching; shownLabel and shownText as shown (translated when they can be);
+---isWordsOnly for a row that only repeats what the quest asks (isWordsOnlyRow)
 
 -- What the game says of each quest in the log, kept until the log changes (every change to it comes with one of the
 -- events forgetLog follows) or its words do (the language, a translation): a kill redraws the tracker, the quest
 -- window and both maps, a frame apart, and each read every quest's objectives, title and level from the game anew,
 -- a few tables each. Only once frames run (in the tests every asking is fresh).
 local questReads = {}
+
+---@return boolean isWordsOnly The row only says what the quest asks: the game lists one such row, the quest's own
+---words, for a quest the database gives nothing to count and no event to bring about (The Gordunni Scroll's "Bring
+---the Gordunni Scroll to Rok Orhan in Camp Mojache."). Nobody has a count for it: it is done when the quest is
+---handed in. Told by the data, not by the words, which are in the client's language.
+local function isWordsOnlyRow(questId, text, rowCount)
+    if rowCount ~= 1 or type(text) ~= "string" or text == "" or QuestState.getObjectiveLabel(text) ~= text then
+        return false -- (several rows, or a count in it: something to count)
+    end
+    local get = ns.Database.getQuestField
+    return next(get(questId, "objectives") or {}) == nil and not get(questId, "triggerEnd")
+end
 
 local function readQuest(questId)
     local objectives = {}
@@ -233,6 +281,7 @@ local function readQuest(questId)
             fulfilled = objective.numFulfilled or 0,
             required = objective.numRequired or 0,
         }
+        objectives[#objectives].isWordsOnly = isWordsOnlyRow(questId, objective.text, #gameObjectives)
     end
     local level = C_QuestLog.GetQuestDifficultyLevel and C_QuestLog.GetQuestDifficultyLevel(questId)
     local englishTitle = C_QuestLog.GetTitleForQuestID(questId)

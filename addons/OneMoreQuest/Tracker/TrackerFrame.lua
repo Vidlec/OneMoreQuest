@@ -189,14 +189,19 @@ function QuestMenu.addLookUpItems(root, entry)
     ns.WowheadLink.addMenuItem(root, entry.questId)
 end
 
+---Takes a quest off the tracker; it stays in the log.
+local function untrack(questId)
+    C_QuestLog.RemoveQuestWatch(questId)
+    ns.QuestState.forgetWatches()
+    ns.Focus.handleQuestGone(questId) -- the windows let go of it, and the focus if it was it
+    Tracker.refresh()
+end
+
 ---Letting it go: off the tracker, or out of the log.
 function QuestMenu.addLeaveItems(root, questId)
     ns.Widgets.setMenuIcon(
         root:CreateButton(ns.L("Untrack"), function()
-            C_QuestLog.RemoveQuestWatch(questId)
-            ns.QuestState.forgetWatches()
-            ns.Focus.handleQuestGone(questId) -- the windows let go of it, and the focus if it was it
-            Tracker.refresh()
+            untrack(questId)
         end),
         "untrack"
     )
@@ -296,7 +301,12 @@ local function handleRowClick(row, mouseButton)
     if row.zoneId then
         ns.settings.collapsedZones[row.zoneId] = not row.isCollapsed
     elseif row.entry and ns.QuestState.isLinkClick() then
-        ns.QuestState.linkInChat(row.entry.questId) -- shift-click (untracking is in the right-click menu)
+        -- Shift-click, as on the game's tracker: a link into the message being typed; with none, the quest is untracked
+        local link = ns.QuestState.getChatLink(row.entry.questId)
+        if not (link and ns.addLinkToMessage(link)) then
+            untrack(row.entry.questId)
+        end
+        return
     elseif row.entry and ns.QuestState.isFocusClick() then
         toggleFocus(row.entry) -- ctrl-click; on the focused quest it takes the focus off
         return

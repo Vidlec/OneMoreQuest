@@ -1,5 +1,5 @@
 -- A quest in the tracker answers clicks as it does everywhere else: a click opens it in the quest log (the map
--- opens with it), ctrl-click puts it in focus and takes the focus off again, shift-click links it in chat.
+-- opens with it), ctrl-click puts it in focus and takes the focus off again, shift-click untracks it (or links it in the message being typed).
 setProfile({ level = 20, race = "Orc", class = "WARRIOR" })
 moveTo(1413, 0.52, 0.30)
 accept(844)

@@ -504,6 +504,7 @@ do
         local y = addWarnings(12, quest)
         local rewardsExtraHeight = setPageRewards((not view or view.rewards ~= "hidden") and quest.questId or nil)
 
+        y = QuestPage.addChainPrizeFirst(y, quest.questId)
         -- Steps done back to back are one thing to do, from the start to the last reward: "How it goes"
         local instantStepIds = quest.instantStepIds or NO_STEPS
         y = addHeading(y, ns.L(#instantStepIds > 0 and "How it goes" or "How to start"))

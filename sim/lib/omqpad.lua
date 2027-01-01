@@ -6,6 +6,8 @@ local sim = require("sim")
 
 local omqpad = {}
 local G = sim.G
+-- The addon's own files (not the project's folder, which may be named OneMoreQuest too: the scenarios' own code)
+local ADDON_PATH = "[/\\][Aa]dd[Oo]ns[/\\]OneMoreQuest[/\\]"
 
 ---@return boolean isOwn OneMoreQuest's code is running (somewhere up the stack)
 local function isOneMoreQuestRunning()
@@ -14,7 +16,7 @@ local function isOneMoreQuestRunning()
         if not info then
             return false
         end
-        if info.source and info.source:find("OneMoreQuest", 1, true) then
+        if info.source and info.source:find(ADDON_PATH) then
             return true
         end
     end
@@ -56,7 +58,7 @@ local function watchTable(target, label, calls, names)
                     if not info then
                         break
                     end
-                    if info.source and info.source:find("OneMoreQuest", 1, true) then
+                    if info.source and info.source:find(ADDON_PATH) then
                         own[#own + 1] = info.short_src
                             .. ":"
                             .. tostring(info.currentline)
@@ -105,6 +107,9 @@ function omqpad.start()
     watchTable(G, "", pad.navCalls, {
         ShowUIPanel = true,
         HideUIPanel = true,
+        -- (the map's layout attributes: the game's HideUIPanel reads them as B closes the map)
+        SetUIPanelAttribute = true,
+        UpdateUIPanelPositions = true,
         SmartNavigation_MarkFrameIgnored = true,
         SmartNavigation_ClearIgnoreStatus = true,
         SmartNavigation_MarkFrameSubSection = true,
@@ -174,7 +179,7 @@ function omqpad.start()
             for _, script in ipairs({ "OnClick", "OnEnter", "OnShow", "OnUpdate", "OnMouseUp", "OnMouseDown", "OnLoad" }) do
                 local handler = frame.HasScript and frame:HasScript(script) and frame:GetScript(script)
                 local info = type(handler) == "function" and debug.getinfo(handler, "S")
-                if info and info.source and info.source:find("OneMoreQuest", 1, true) then
+                if info and info.source and info.source:find(ADDON_PATH) then
                     return true
                 end
             end

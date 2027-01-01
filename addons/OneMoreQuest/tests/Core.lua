@@ -441,6 +441,13 @@ test(
         }
         ns.handleEvent(nil, "CALENDAR_UPDATE_EVENT_LIST")
         expectEqual(ns.Events.isActive("hallowsEnd"), true, "runs on the 21st, as the calendar says")
+        local savedSecret = issecretvalue
+        issecretvalue = function(value)
+            return value == "HOLIDAY"
+        end
+        ns.handleEvent(nil, "CALENDAR_UPDATE_EVENT_LIST")
+        issecretvalue = savedSecret
+        expectEqual(ns.Events.isActive("hallowsEnd"), true, "a calendar the game keeps secret leaves what was read")
         now = { year = 2026, month = 11, monthDay = 22, hour = 0, minute = 1 }
         ns.Events.update()
         expectEqual(ns.Events.isActive("hallowsEnd"), false, "past midnight it is over, with no word from the calendar")

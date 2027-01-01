@@ -2,15 +2,30 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
-## 0.21.2
+## 0.22.0
 
 **New**
 
+- Untracked quests can have their marks on the map and the minimap too, for when your log holds more quests than you can track: each its mark alone, while areas and spawn markers stay with the quests you track. Off until you switch it on: Settings, Map and minimap, Mark untracked quests too. Thanks to the players who asked.
+- What the rest of a quest's chain gives, and the reward at its end, can stand at the top of the quest's page, to see at once whether a chain is worth it. Off until you switch it on: Settings, Quest window, Chain rewards at the top. Thanks to the player who asked.
 - Hints for quests to pick up: Settings, Spoilers, Quests to pick up, Hints. Explored land shows quests to pick up as All does. Where your map is still dark, where All shows nothing, a faint "!" on a gold glow shows roughly where a quest waits, so you won't miss it, and names neither who gives it nor exactly where; the Available tab says only "Somewhere in" its zone. The Hints preset uses it. Thanks to the player who asked.
+
+## 0.21.2
+
+**Changed**
+
+- Shift-click on a quest in the tracker untracks it. While you are typing in chat it links the quest in your message, as before; Share to chat in its right-click menu links it at any time. Thanks to the player who asked.
 
 **Fixed**
 
+- A party member who has done every objective of a quest shows each count as done, not as "?": once they are ready to turn in, the game gives one line for the whole quest in place of their counts, and it was not read. This is for members whose counts come from the game, without a quest addon.
+- With Questie on beside OneMoreQuest, the quest counts Questie players send to the party are read (OneMoreQuest used to stand aside entirely; it still sends nothing itself, as Questie does that). A party member with Questie shows their counts inside dungeons too, and every objective done once their quest is ready to hand in, where the quest's tooltip had "?/8" for each.
+- A party member with Questie on a quest that has nothing to count, only something to hand in (a letter to deliver), shows as ready to turn in, not as 0% done.
+- A quest whose only line repeats what it asks (The Gordunni Scroll: "Bring the Gordunni Scroll to Rok Orhan in Camp Mojache.") no longer puts a "?" on a party member's face: there is nothing to count, so a member who has it shows as ready to turn in, and the line no longer stands in their tooltip with a "?" for a count.
+- Party members show on their quests, in the tracker, its tooltips and the quest's page, whenever the game lists their progress, even where the game's other check said they weren't on it. Their rows are found by who they are, not by their name's spelling, so a member from another realm gets their counts too. In a fight, when the game keeps a row secret, only that row's count is unknown.
 - Spoilers that keep the map's fog (every preset but Guide) now hide quest givers in a zone you have never set foot in: such a zone counted as explored, so its "!" all showed.
+- With a controller (the game's Gamepad UI), closing the map with B should no longer get OneMoreQuest blamed for a blocked action ("tried to call the protected function SetPreferredGamepadInteractTarget"). The quest window no longer asks the game to make room beside the map there, which tainted the game's own closing of it. Thanks to the player who reported it.
+- No more error from the holiday calendar when the game keeps its entries secret ("attempt to compare field 'calendarType'"): what was read of it before stays, else the holidays go by their usual days. Thanks to DeadlyDimi.
 
 ## 0.21.1
 

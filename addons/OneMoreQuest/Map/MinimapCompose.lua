@@ -523,6 +523,15 @@ local function addQuestPlaces(choosing, entry, shownStep)
         return
     end
     local fixedPlaces = choosing.mapMarkPlaces[questId]
+    if ns.QuestState.isMarkOnly(questId) then
+        -- Not tracked: its mark alone, where the world map has it or at the nearest of its places
+        if fixedPlaces then
+            addMapMarks(choosing, mark, fixedPlaces)
+        elseif nearestPlace then
+            addCandidates(choosing, { nearestPlace }, mark, false)
+        end
+        return
+    end
     if fixedPlaces then
         -- Its mark where the world map has it, every spawn an icon of its own
         addMapMarks(choosing, mark, fixedPlaces)
@@ -818,7 +827,7 @@ function MinimapPins.compose(viewRadius)
         return {}, {}, {}, math.huge
     end
     local choosing = startChoosing(position, viewRadius)
-    for _, questId in ipairs(ns.QuestState.getShownOnMapQuestIds()) do -- (tracked, and any ready to hand in)
+    for _, questId in ipairs(ns.QuestState.getMarkedQuestIds()) do -- (the world map's, but for one only selected)
         local entry = ns.Model.composeEntry(questId, choosing.player)
         -- While something is held back: what of its step may show (nil: all of it), nothing at all when none may
         local shownStep = choosing.spoilers and ns.MapMarks.getShownStep(entry, choosing.spoilers)
