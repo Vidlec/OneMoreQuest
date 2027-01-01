@@ -177,6 +177,41 @@ function QuestState.getShownOnMapQuestIds()
     return questIds
 end
 
+---@return boolean isMarkOnly A quest whose mark alone the maps show, no area and no spawn: one of the log neither
+---tracked nor ready to hand in, while the player has those marked too (shouldMarkUntrackedQuests)
+function QuestState.isMarkOnly(questId)
+    if not (ns.settings.shouldMarkUntrackedQuests and QuestState.areLogQuestsMarked()) then
+        return false
+    end
+    if QuestState.getWatchNumbers()[questId] or not QuestState.isInLog(questId) then
+        return false
+    end
+    local quest = QuestState.getQuest(questId)
+    return quest ~= nil and not quest.isComplete
+end
+
+---@param focusedQuestId number? The quest in focus, which has its mark even where nothing else would show it
+---@return number[] questIds The quests with a mark on the map and the minimap: those shown there in full
+---(getShownOnMapQuestIds), then those with their mark alone (isMarkOnly), then the one in focus. Each once.
+function QuestState.getMarkedQuestIds(focusedQuestId)
+    local questIds = QuestState.getShownOnMapQuestIds()
+    local isFocusedListed = false
+    if ns.settings.shouldMarkUntrackedQuests then
+        for _, questId in ipairs(QuestState.getLogQuestIds()) do
+            if QuestState.isMarkOnly(questId) then
+                questIds[#questIds + 1] = questId
+            end
+        end
+    end
+    for _, questId in ipairs(questIds) do
+        isFocusedListed = isFocusedListed or questId == focusedQuestId
+    end
+    if not isFocusedListed and QuestState.isShownOnMapForFocusOnly(focusedQuestId) then
+        questIds[#questIds + 1] = focusedQuestId
+    end
+    return questIds
+end
+
 ---@return boolean isForFocusOnly A quest of the log the maps show only while it is in focus: one not tracked, selected
 ---in the quest list or followed. Never while the log's quests are left to the game's markers.
 function QuestState.isShownOnMapForFocusOnly(questId)

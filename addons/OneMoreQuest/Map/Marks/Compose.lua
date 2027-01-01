@@ -2633,6 +2633,15 @@ local function groupDungeonMarks(marks, mapId, spoilers)
     return kept
 end
 
+---An untracked quest's marks, those from firstOwn on, without the spawns and rough circles a tracked one's bring.
+local function leaveMarkAlone(marks, firstOwn)
+    for index = firstOwn, #marks do
+        local mark = marks[index]
+        mark.fadedPoints = nil
+        mark.roughCircles = mark.roughCircles and {} or nil
+    end
+end
+
 ---Everything to show on a map, in drawing order: quiet marks first, the quest in focus last. While something is held
 ---back (Spoilers), only what the player chose to see.
 ---@param isPeekIgnored boolean? Not the world map (the minimap, the zone map): Alt held over the world map shows
@@ -2644,10 +2653,8 @@ function MapMarks.compose(mapId, isPeekIgnored)
     local player = ns.Model.getPlayer()
     local focusedQuestId = MapMarks.getFocusedQuestId()
     local numbers = ns.QuestState.getWatchNumbers()
-    local questIds = ns.QuestState.getShownOnMapQuestIds() -- (tracked, and any ready to hand in)
-    if ns.QuestState.isShownOnMapForFocusOnly(focusedQuestId) then
-        questIds[#questIds + 1] = focusedQuestId -- selected in the quest list without being tracked
-    end
+    -- (tracked, ready to hand in, selected in the quest list, and the untracked while they are marked too)
+    local questIds = ns.QuestState.getMarkedQuestIds(focusedQuestId)
 
     local focusedEntry
     local followedQuestId = ns.Focus.get()
@@ -2660,7 +2667,11 @@ function MapMarks.compose(mapId, isPeekIgnored)
         if questId == focusedQuestId then
             focusedEntry = entry
         else
+            local firstOwn = #marks + 1
             addQuestMarks(marks, entry, mapId, false, numbers[questId], spoilers)
+            if ns.QuestState.isMarkOnly(questId) then
+                leaveMarkAlone(marks, firstOwn)
+            end
         end
     end
     local badges = addGiverMarks(marks, mapId, spoilers)

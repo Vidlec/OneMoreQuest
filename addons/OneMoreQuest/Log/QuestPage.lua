@@ -427,6 +427,7 @@ local function drawLogQuest(entry)
     )
     local y = 12
     local rewardsExtraHeight = QuestPage.setPageRewards((not view or view.rewards ~= "hidden") and entry.questId or nil)
+    y = QuestPage.addChainPrizeFirst(y, entry.questId)
     y = addQuestWords(y, entry.questId)
     y = addQuestItem(y, entry)
     y = QuestPage.addToDo(y, entry, details)

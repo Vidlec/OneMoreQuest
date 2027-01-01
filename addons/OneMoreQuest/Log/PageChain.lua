@@ -226,6 +226,28 @@ function Spoiled.addCountedChain(y, questIds, index, total, isNameShared)
     return y + 12
 end
 
+---@return boolean isTold What the rest of the chain gives may be said: steps are left, and the Spoilers choices let
+---its later steps and its rewards be told
+local function isPrizeTold(index, total)
+    local view = Spoiled.view
+    return index ~= nil and index < total and (not view or (view.chains == "all" and view.rewards == "shown"))
+end
+
+---What the rest of a quest's chain gives, at the top of its page, where the player wants it there (Settings, Quest
+---window); else it stands over the chain's steps (addChain).
+---@return number y Below it, unchanged when it is not shown here
+local function addChainPrizeFirst(y, questId)
+    if not ns.settings.shouldShowChainPrizeFirst then
+        return y
+    end
+    local questIds = ns.Chain.getQuestIds(questId)
+    local index, total = ns.Chain.getStep(questId)
+    if #questIds < 2 or not isPrizeTold(index, total) then
+        return y
+    end
+    return addChainPrize(y, questIds, index) + 4
+end
+
 ---The chain from top to bottom: done, this quest, still to come. A long chain shows this quest and the next
 ---and folds the rest into "n done" and "n more", which open the whole chain.
 ---@return number y Below the chain, unchanged when the quest is not in one
@@ -240,7 +262,7 @@ local function addChain(y, questId, isUnderFold)
         y = addHeading(y, ns.L("Quest chain  %d of %d", index, total))
     end
     local view = Spoiled.view
-    if index and index < total and (not view or (view.chains == "all" and view.rewards == "shown")) then
+    if isPrizeTold(index, total) and not ns.settings.shouldShowChainPrizeFirst then
         y = addChainPrize(y, questIds, index)
     end
     -- Done only when the game says so: a quest that is not yet available has earlier steps still to do
@@ -448,5 +470,6 @@ do
 end
 
 -- Shared with the other parts of the window
+QuestPage.addChainPrizeFirst = addChainPrizeFirst
 QuestPage.addChainSection = addChainSection
 QuestPage.addLinksAndDiagram = addLinksAndDiagram

@@ -298,11 +298,8 @@ function Model.getStructureKey(extraQuestId)
         return kept.key
     end
     local numbers = ns.QuestState.getWatchNumbers()
-    -- (the quests the maps show: the tracked ones and those ready to hand in, an untracked one's "?" coming with it)
-    local questIds = ns.QuestState.getShownOnMapQuestIds()
-    if ns.QuestState.isShownOnMapForFocusOnly(extraQuestId) then
-        questIds[#questIds + 1] = extraQuestId
-    end
+    -- (the quests the maps mark: the tracked ones, those ready to hand in, and the untracked while they are marked too)
+    local questIds = ns.QuestState.getMarkedQuestIds(extraQuestId)
     local parts = {}
     for index, questId in ipairs(questIds) do
         local entry = Model.composeEntry(questId, player)
