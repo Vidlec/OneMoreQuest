@@ -11,6 +11,7 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 - A party member with Questie on a quest that has nothing to count, only something to hand in (a letter to deliver), shows as ready to turn in, not as 0% done.
 - A quest whose only line repeats what it asks (The Gordunni Scroll: "Bring the Gordunni Scroll to Rok Orhan in Camp Mojache.") no longer puts a "?" on a party member's face: there is nothing to count, so a member who has it shows as ready to turn in, and the line no longer stands in their tooltip with a "?" for a count.
 - Party members show on their quests, in the tracker, its tooltips and the quest's page, whenever the game lists their progress, even where the game's other check said they weren't on it. Their rows are found by who they are, not by their name's spelling, so a member from another realm gets their counts too. In a fight, when the game keeps a row secret, only that row's count is unknown.
+- Spoilers that keep the map's fog (every preset but Guide) now hide quest givers in a zone you have never set foot in: such a zone counted as explored, so its "!" all showed.
 
 ## 0.21.1
 

@@ -127,3 +127,123 @@ test("/omq spoilers picks a preset by name", function()
     ns.Spoilers.handleCommand("nonsense")
     expectEqual(ns.Spoilers.getPreset(), "hints", "an unknown word changes nothing")
 end)
+
+---Runs a body with the game's answers about its maps replaced, and puts the game's own back whatever the body does:
+---a failed expectation must not leave this test's fog to the tests after it.
+---@param game table { exploration = C_MapExplorationInfo's stand-in, and C_Map's where given: getMapInfo,
+---getMapArtLayers }
+local function withMaps(game, body)
+    local saved =
+        { exploration = C_MapExplorationInfo, getMapInfo = C_Map.GetMapInfo, getLayers = C_Map.GetMapArtLayers }
+    C_MapExplorationInfo = game.exploration
+    C_Map.GetMapInfo = game.getMapInfo or saved.getMapInfo
+    C_Map.GetMapArtLayers = game.getMapArtLayers or saved.getLayers
+    local isFine, problem = pcall(body)
+    C_MapExplorationInfo, C_Map.GetMapInfo, C_Map.GetMapArtLayers = saved.exploration, saved.getMapInfo, saved.getLayers
+    if not isFine then
+        error(problem, 0)
+    end
+end
+
+test("the map's fog spot by spot, as the game answers: a zone never visited is all fog, a capital never", function()
+    local ns = createAddon()
+    local asked = 0
+    local exploration = {
+        -- A zone never set foot in: no explored textures at all (read once as "no fog here")
+        GetExploredMapTextures = function()
+            return nil
+        end,
+        GetExploredAreaIDsAtPosition = function(_, position)
+            asked = asked + 1
+            local x, y = position:GetXY()
+            return (x < 0.5 and y < 0.5) and { 1 } or nil -- (the north-west quarter explored)
+        end,
+    }
+    withMaps({ exploration = exploration }, function()
+        ns.Spoilers.setPreset("hints")
+        ns.Spoilers.reset()
+        expectEqual(ns.Spoilers.isExplored(85, 20, 20), true, "explored where the game says so")
+        expectEqual(ns.Spoilers.isExplored(85, 70, 70), false, "fog elsewhere, though the zone has no textures")
+        expectEqual(ns.Spoilers.isExplored(1637, 70, 70), true, "a capital's map has no fog")
+        local count = asked
+        expectEqual(ns.Spoilers.isExplored(85, 70, 70), false, "asked again")
+        expectEqual(asked, count, "answered from what was asked before")
+    end)
+end)
+
+test("a map the game draws no fog on is explored everywhere, a zone's map is not", function()
+    local ns = createAddon()
+    -- The game's own map table: a zone's map carries the ShowOverlays flag (2), a city's or a battleground's does not
+    local flagsByMap = { [1420] = 2, [1421] = 0, [1458] = 4 }
+    local function getMapInfo(mapId)
+        return flagsByMap[mapId] and { mapID = mapId, mapType = 3, flags = flagsByMap[mapId] } or nil
+    end
+    local asked = 0
+    local exploration = {
+        GetExploredMapTextures = function()
+            return nil
+        end,
+        GetExploredAreaIDsAtPosition = function()
+            asked = asked + 1
+            return nil -- (nothing explored anywhere: a zone never visited, and every map without fog)
+        end,
+    }
+    withMaps({ exploration = exploration, getMapInfo = getMapInfo }, function()
+        ns.Spoilers.setPreset("hints")
+        ns.Spoilers.reset()
+        expectEqual(ns.Database.hasMapFog(1420), true, "a zone's map has fog")
+        expectEqual(ns.Database.hasMapFog(1421), false, "a map without the flag has none")
+        expectEqual(ns.Database.hasMapFog(1454), nil, "a map the game says nothing about: not known")
+        expectEqual(ns.Spoilers.isExplored(85, 50, 50), false, "a zone never visited is still all fog")
+        expectEqual(ns.Spoilers.isExplored(130, 50, 50), true, "no fog to lift: explored, though no capital")
+        expectEqual(ns.Spoilers.isExplored(1497, 50, 50), true, "another flag alone is no fog either")
+        expectEqual(asked, 1, "the game is asked about a spot only where fog can lie")
+        expectEqual(ns.Spoilers.isExplored(1637, 50, 50), true, "without the flag, a capital is still known")
+    end)
+end)
+
+test("a spot the game fails on is asked once, and read from the explored textures instead", function()
+    local ns = createAddon()
+    local asked = 0
+    local exploration = {
+        GetExploredAreaIDsAtPosition = function()
+            asked = asked + 1
+            error("the game refuses the question")
+        end,
+    }
+    withMaps({ exploration = exploration }, function()
+        ns.Spoilers.setPreset("hints")
+        ns.Spoilers.reset()
+        expectEqual(ns.Spoilers.isExplored(85, 70, 70), true, "no answer and no textures to read: nothing hidden")
+        expectEqual(ns.Spoilers.isExplored(85, 70, 70), true, "the same on asking again")
+        expectEqual(asked, 1, "the failed question is not repeated")
+        ns.Spoilers.isExplored(85, 30, 30)
+        expectEqual(asked, 2, "another spot is its own question")
+    end)
+end)
+
+test("read from the explored textures, a zone with none is all fog too, and a capital never", function()
+    local ns = createAddon()
+    local textures -- (none: a zone never set foot in)
+    local exploration = {
+        GetExploredAreaIDsAtPosition = function()
+            error("the game refuses the question")
+        end,
+        GetExploredMapTextures = function()
+            return textures
+        end,
+    }
+    local function getMapArtLayers()
+        return { { layerWidth = 1000, layerHeight = 500 } }
+    end
+    withMaps({ exploration = exploration, getMapArtLayers = getMapArtLayers }, function()
+        ns.Spoilers.setPreset("hints")
+        ns.Spoilers.reset()
+        expectEqual(ns.Spoilers.isExplored(85, 20, 20), false, "no textures: all fog")
+        expectEqual(ns.Spoilers.isExplored(1637, 20, 20), true, "a capital's map has no fog")
+        textures = { { offsetX = 0, offsetY = 0, textureWidth = 500, textureHeight = 250 } }
+        ns.Spoilers.reset()
+        expectEqual(ns.Spoilers.isExplored(85, 20, 20), true, "explored under a texture")
+        expectEqual(ns.Spoilers.isExplored(85, 70, 70), false, "fog beside it")
+    end)
+end)
