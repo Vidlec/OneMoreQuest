@@ -1,3 +1,6 @@
+--@addons QuestieDB, OneMoreQuest
+-- (only the addons it plays with: ForeverDungeonJournal opens its first-run mode chooser over the screen three
+-- seconds after login, where the map is dragged)
 -- The world map zooms as the game's does: the wheel steps through the map's own zoom levels toward the point
 -- under the cursor, dragging pans it within its edges, and a new map starts zoomed out. OneMoreQuest's marks
 -- keep their size on screen and stay on their places.

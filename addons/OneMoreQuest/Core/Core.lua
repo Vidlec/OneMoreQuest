@@ -147,12 +147,14 @@ local DEFAULT_SETTINGS = {
     questMarkPvP = "plain",
     questMarkRepeatable = "plain",
     shouldShowProfit = true,
+    shouldShowChainPrizeFirst = false, -- what the rest of a chain gives: at the top of the quest's page, not with its steps
     shouldSuggestDrops = true, -- the box over the quest list, as the log fills up, naming the quests worth abandoning
     shouldUseAuctionPrices = true, -- only has an effect with the Auctionator addon installed
     shouldShowMapPins = true,
     shouldUseAvailableQuests = true, -- the Available tab and this addon's marks for quests to pick up
     shouldShowAvailableOnMap = true,
     logQuestMarks = "ours", -- the quests of the log on the maps: this addon's marks ("ours"), or the game's own markers ("game"), the quest givers still ours
+    shouldMarkUntrackedQuests = false, -- the log's untracked quests on the maps too: their marks, no areas or spawns
     areMapGiversHidden = false, -- the "!" button on the map: quest givers' marks hidden there (not on the minimap)
     shouldHideBuiltInMapPins = true, -- the game's quest markers that this addon's pins replace
     shouldShowMinimapPins = true, -- the quest marks on the minimap, besides those on the world map
@@ -232,12 +234,18 @@ end
 -- What OneMoreQuest costs, and its errors kept: Core/Timing.lua (loaded first)
 local Timing = ns.Timing
 
+---Puts a link where the player is typing (a chat message, a macro), as the game does for its own.
+---@return boolean isAdded false when nothing is being typed
+function ns.addLinkToMessage(link)
+    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    return insert ~= nil and insert(link) == true
+end
+
 ---Puts a link in the chat: into the message being typed, or a newly opened one. By the game's own chat functions
 ---(ChatFrameUtil); the older globals are there on Forever only while its deprecation fallbacks are loaded.
 ---@return boolean isLinked
 function ns.insertChatLink(link)
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if insert and insert(link) then
+    if ns.addLinkToMessage(link) then
         return true
     end
     local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat

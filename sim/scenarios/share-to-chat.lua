@@ -3,7 +3,8 @@
 -- seconds after login, in the way of what is clicked and hovered)
 -- Sharing quests to chat, as the game's quest log does: shift-click a quest (tracker, quest list, quest page,
 -- map mark) puts its link in the message being typed, or opens the chat with it; the right-click menus of the
--- tracker and the quest log have "Share to chat"; untracking is in the menu, not on shift-click.
+-- tracker and the quest log have "Share to chat"; with no message being typed, a shift-click in the tracker
+-- untracks the quest.
 setProfile({ level = 14, race = "Scourge", class = "MAGE" })
 moveTo(1413, 0.52, 0.31)
 accept(844) -- Plainstrider Menace
@@ -26,7 +27,7 @@ local function closeChat()
     end
 end
 
--- The tracker: shift-click opens the chat with the link; the quest stays tracked
+-- The tracker: shift-click puts the link in the message being typed; the quest stays tracked
 local tracker = G.OneMoreQuestTracker
 local function trackerRow(questId, frame)
     for _, child in ipairs({ (frame or tracker):GetChildren() }) do
@@ -41,12 +42,22 @@ local function trackerRow(questId, frame)
 end
 local row = trackerRow(844)
 expect(row ~= nil, "the tracker shows Plainstrider Menace")
+G.ChatFrame_OpenChat("Look: ") -- (an empty message closes at a click, by the game's own rule)
+wait(0.2)
 click(row, "LeftButton", { shift = true })
-expect(hasLink(844), "shift-click in the tracker opens the chat with the quest's link")
+expect(hasLink(844), "shift-click in the tracker links the quest in the message being typed")
 expect(addon.QuestState.isWatched(844), "and leaves the quest tracked")
 click(trackerRow(869), "LeftButton", { shift = true })
 expect(hasLink(844) and hasLink(869), "a second shift-click adds its link to the message being typed")
 closeChat()
+
+-- With no message being typed, it untracks the quest and leaves the chat closed
+click(trackerRow(844), "LeftButton", { shift = true })
+wait(0.2)
+expect(not addon.QuestState.isWatched(844), "shift-click with no message being typed untracks the quest")
+expect(not box:IsShown(), "and opens no chat")
+addon.QuestState.addWatch(844)
+wait(0.2)
 
 -- The tracker's menu: Share to chat
 click(trackerRow(869), "RightButton")

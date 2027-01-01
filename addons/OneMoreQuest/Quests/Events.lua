@@ -172,6 +172,61 @@ function Events.composeByDates(now)
     return running
 end
 
+---@return boolean isSecret The game hides the value from addons: comparing it would be an error
+local function isSecret(value)
+    return issecretvalue ~= nil and issecretvalue(value) == true
+end
+
+---@return number? offset, table? info Where the calendar has this month, and the month; nil when it has not, or the game
+---keeps it secret
+local function findCalendarMonth(calendar, now)
+    -- The month shown is the one the calendar opened on: after a month's end it is the month next to it
+    for _, offset in ipairs({ 0, 1, -1 }) do
+        local isRead, shown = pcall(calendar.GetMonthInfo, offset)
+        if isRead and type(shown) == "table" then
+            if isSecret(shown.month) or isSecret(shown.year) or isSecret(shown.numDays) then
+                return nil
+            end
+            if shown.month == now.month and shown.year == now.year then
+                return offset, shown
+            end
+        end
+    end
+    return nil
+end
+
+---Adds the holidays a calendar title names to the day's.
+local function addHolidays(holidays, title)
+    title = title:lower()
+    for _, pair in ipairs(CALENDAR_TITLES) do
+        if title:find(pair[1], 1, true) and pair[2] ~= "darkmoonFaire" then
+            holidays[pair[2]] = true
+        end
+    end
+end
+
+---@return table<string, boolean>? holidays Those the calendar has on a day; nil when the game keeps the day secret (it
+---does when another addon's code has the calendar turn its month)
+local function readCalendarDay(calendar, offset, day)
+    local holidays = {}
+    local eventCount = calendar.GetNumDayEvents(offset, day) or 0
+    if isSecret(eventCount) then
+        return nil
+    end
+    for index = 1, eventCount do
+        local event = calendar.GetDayEvent(offset, day, index)
+        if type(event) == "table" then
+            if isSecret(event.calendarType) or isSecret(event.title) then
+                return nil
+            end
+            if event.calendarType == "HOLIDAY" and type(event.title) == "string" then
+                addHolidays(holidays, event.title)
+            end
+        end
+    end
+    return holidays
+end
+
 ---Reads the calendar's holidays this month, when it has any: those running today decide (the Darkmoon Faire, which the
 ---calendar shows only when the player asks it to, still by its own week).
 local function readCalendar()
@@ -180,32 +235,19 @@ local function readCalendar()
         return
     end
     local now = getNow()
-    -- The month shown is the one the calendar opened on: after a month's end it is the month next to it
-    local offset, info
-    for _, tried in ipairs({ 0, 1, -1 }) do
-        local isRead, shown = pcall(calendar.GetMonthInfo, tried)
-        if isRead and type(shown) == "table" and shown.month == now.month and shown.year == now.year then
-            offset, info = tried, shown
-            break
-        end
-    end
+    local offset, info = findCalendarMonth(calendar, now)
     if not info then
         return -- (the calendar has not this month: left alone, the dates decide)
     end
     local days, hasAny = {}, false
     for day = 1, info.numDays or 0 do
-        for index = 1, calendar.GetNumDayEvents(offset, day) or 0 do
-            local event = calendar.GetDayEvent(offset, day, index)
-            if type(event) == "table" and event.calendarType == "HOLIDAY" and type(event.title) == "string" then
-                local title = event.title:lower()
-                for _, pair in ipairs(CALENDAR_TITLES) do
-                    if title:find(pair[1], 1, true) and pair[2] ~= "darkmoonFaire" then
-                        hasAny = true
-                        days[day] = days[day] or {}
-                        days[day][pair[2]] = true
-                    end
-                end
-            end
+        local holidays = readCalendarDay(calendar, offset, day)
+        if not holidays then
+            return -- (secret: what was read before stays, else the dates decide)
+        end
+        if next(holidays) then
+            hasAny = true
+            days[day] = holidays
         end
     end
     calendarMonth = hasAny and { year = now.year, month = now.month, days = days } or nil
