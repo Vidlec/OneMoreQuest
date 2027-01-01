@@ -201,14 +201,23 @@ end
 ---@field englishTitle string As the game gives it
 ---@field level number
 ---@field isComplete boolean Every objective is done, the quest only has to be handed in
----@field objectives { label: string, text: string?, shownLabel: string, shownText: string?, type: string, isFinished: boolean, fulfilled: number, required: number }[]
----label and text as the game writes them, for matching; shownLabel and shownText as shown (translated when they can be)
+---@field objectives { label: string, text: string?, shownLabel: string, shownText: string?, type: string, isFinished: boolean, fulfilled: number, required: number, isWordsOnly: boolean }[]
+---label and text as the game writes them, for matching; shownLabel and shownText as shown (translated when they can be);
+---isWordsOnly for a row that only repeats what the quest asks (isWordsOnlyRow)
 
 -- What the game says of each quest in the log, kept until the log changes (every change to it comes with one of the
 -- events forgetLog follows) or its words do (the language, a translation): a kill redraws the tracker, the quest
 -- window and both maps, a frame apart, and each read every quest's objectives, title and level from the game anew,
 -- a few tables each. Only once frames run (in the tests every asking is fresh).
 local questReads = {}
+
+---@return boolean isWordsOnly The row only repeats what the quest asks, word for word as the database has it: the
+---game lists such a row for a quest with nothing to count (The Gordunni Scroll's "Bring the Gordunni Scroll to Rok
+---Orhan in Camp Mojache."). Nobody has a count for it: it is done when the quest is handed in.
+local function isWordsOnlyRow(questId, label)
+    local texts = ns.Database.getQuestField(questId, "objectivesText")
+    return type(texts) == "table" and label ~= "" and label == table.concat(texts, " ")
+end
 
 local function readQuest(questId)
     local objectives = {}
@@ -233,6 +242,7 @@ local function readQuest(questId)
             fulfilled = objective.numFulfilled or 0,
             required = objective.numRequired or 0,
         }
+        objectives[#objectives].isWordsOnly = isWordsOnlyRow(questId, objectives[#objectives].label)
     end
     local level = C_QuestLog.GetQuestDifficultyLevel and C_QuestLog.GetQuestDifficultyLevel(questId)
     local englishTitle = C_QuestLog.GetTitleForQuestID(questId)
