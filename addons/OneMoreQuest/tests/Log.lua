@@ -817,36 +817,39 @@ test("a menu entry's picture is left out where the menu takes none, and an unkno
     }, "focus")
 end)
 
-test("a zone's track and untrack actions work, each offered only when it changes something", function()
-    local ns, state = createAddon()
-    setQuest(state, 201, false, { killObjective(5, 12) })
-    setQuest(state, 301, false, { killObjective(2, 12) })
-    ns.Tracker.create()
-    ns.Log.create()
-    local buttons
-    local root = {
-        CreateButton = function(_, text, handler)
-            buttons[text] = handler
-            return {}
-        end,
-    }
-    local function openMenu(questIds)
-        buttons = {}
-        ns.Log.addTrackMenuItems(root, questIds)
+test(
+    "a zone's Track all and Untrack all track and untrack its quests, each offered only when it changes something",
+    function()
+        local ns, state = createAddon()
+        setQuest(state, 201, false, { killObjective(5, 12) })
+        setQuest(state, 301, false, { killObjective(2, 12) })
+        ns.Tracker.create()
+        ns.Log.create()
+        local buttons
+        local root = {
+            CreateButton = function(_, text, handler)
+                buttons[text] = handler
+                return {}
+            end,
+        }
+        local function openMenu(questIds)
+            buttons = {}
+            ns.Log.addTrackMenuItems(root, questIds)
+        end
+        state.watchedQuestIds = {}
+        openMenu({ 201, 301 })
+        expectEqual(buttons[ns.L("Untrack all")], nil, "nothing tracked: no Untrack all")
+        buttons[ns.L("Track all")]()
+        expectEqual(ns.QuestState.countWatched({ 201, 301 }), 2, "both tracked")
+        openMenu({ 201, 301 })
+        expectEqual(buttons[ns.L("Track all")], nil, "all tracked: no Track all")
+        buttons[ns.L("Untrack all")]()
+        expectEqual(ns.QuestState.countWatched({ 201, 301 }), 0, "both untracked, still in the log")
+        expectEqual(ns.QuestState.getLogSize(), 2, "the log keeps them")
     end
-    state.watchedQuestIds = {}
-    openMenu({ 201, 301 })
-    expectEqual(buttons[ns.L("Untrack this zone")], nil, "nothing tracked: no Untrack this zone")
-    buttons[ns.L("Track this zone")]()
-    expectEqual(ns.QuestState.countWatched({ 201, 301 }), 2, "both tracked")
-    openMenu({ 201, 301 })
-    expectEqual(buttons[ns.L("Track this zone")], nil, "all tracked: no Track this zone")
-    buttons[ns.L("Untrack this zone")]()
-    expectEqual(ns.QuestState.countWatched({ 201, 301 }), 0, "both untracked, still in the log")
-    expectEqual(ns.QuestState.getLogSize(), 2, "the log keeps them")
-end)
+)
 
-test("a zone's menu can untrack every quest, including those in other zones", function()
+test("the filter menu can untrack every quest, including those in other zones", function()
     local ns, state = createAddon()
     setQuest(state, 201, false, { killObjective(5, 12) })
     setQuest(state, 301, false, { killObjective(2, 12) })

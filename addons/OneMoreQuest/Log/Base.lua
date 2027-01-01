@@ -285,15 +285,15 @@ function Log.addUntrackAllQuestsMenuItem(root)
     return true
 end
 
----A zone's "Track this zone" and "Untrack this zone" in a right-click menu: each only when it would change
----something.
+---A zone's "Track all" and "Untrack all" in a right-click menu, as the game's tracker has them on its zone
+---headings: each only when it would change something.
 ---@param questIds number[] The zone's quests in the log
 ---@return boolean isAdded Something was added (a zone with all of it tracked and none to track adds nothing)
 function Log.addTrackMenuItems(root, questIds)
     local watchedCount = ns.QuestState.countWatched(questIds or {})
     if watchedCount < #(questIds or {}) then
         ns.Widgets.setMenuIcon(
-            root:CreateButton(ns.L("Track this zone"), function()
+            root:CreateButton(ns.L("Track all"), function()
                 ns.QuestState.watchAll(questIds)
                 refreshTracking()
             end),
@@ -302,7 +302,7 @@ function Log.addTrackMenuItems(root, questIds)
     end
     if watchedCount > 0 then
         ns.Widgets.setMenuIcon(
-            root:CreateButton(ns.L("Untrack this zone"), function()
+            root:CreateButton(ns.L("Untrack all"), function()
                 ns.QuestState.unwatchAll(questIds)
                 refreshTracking()
             end),
