@@ -75,6 +75,14 @@ local function addObjectiveLines(entry, drops)
     end
 end
 
+---Your block in a party's tooltip: your name, then your objectives as the members' are written (Party.addCountLine).
+local function addOwnBlock(entry)
+    ns.Party.addOwnName(GameTooltip)
+    for _, objective in ipairs(entry.objectives) do
+        ns.Party.addCountLine(GameTooltip, objective.shownLabel or objective.label, ns.Party.readOwnCount(objective))
+    end
+end
+
 ---@return string text About how many kills the rest of an item takes: "About 6 more kills for the rest", with the
 ---party sharing the loot how many share it
 local function composeRestText(progress)
@@ -274,11 +282,18 @@ function TrackerTooltip.show(row)
     local drops = isHolding and ns.Spoilers.get("drops", entry.questId) or "chances"
     local places = isHolding and ns.Spoilers.get("objectives", entry.questId) or "exact"
     local chains = isHolding and ns.Spoilers.get("chains", entry.questId) or "all"
-    addObjectiveLines(entry, drops)
+    -- In a party, person by person as the game lists a party: you first, as plainly as the others (no drops)
+    local members = ns.Party.getProgress(entry.questId, entry.objectives)
+    if #members > 0 then
+        addOwnBlock(entry)
+    else
+        addObjectiveLines(entry, drops)
+    end
     if entry.isTurnIn then
         local isTold = not isHolding or ns.Model.isTurnInShown(entry.questId)
         addLine(TrackerTooltip.composeTurnInText(entry, isTold), GREEN)
     end
+    ns.Party.addMembersToTooltip(GameTooltip, members)
     -- With Shift held: what it asks, the rewards, where it is handed in (its objectives are listed above already)
     ns.QuestTooltip.addDetails(GameTooltip, entry.questId, { hasObjectives = true, hasTurnIn = entry.isTurnIn })
     addKillSection(entry)
@@ -289,7 +304,6 @@ function TrackerTooltip.show(row)
         addLinkLines(entry, chains == "all" and not (isHolding and ns.Availability.isLaterHidden("quest")))
     end
     addUnlocatedLine(entry, places)
-    ns.Party.addProgressToTooltip(GameTooltip, entry.questId, entry.objectives)
     addClickHint(entry)
     GameTooltip:Show()
 end

@@ -9,6 +9,10 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 - Untracked quests can have their marks on the map and the minimap too, for when your log holds more quests than you can track: each its mark alone, while areas and spawn markers stay with the quests you track. Off until you switch it on: Settings, Map and minimap, Mark untracked quests too. Thanks to the players who asked.
 - What the rest of a quest's chain gives, and the reward at its end, can stand at the top of the quest's page, to see at once whether a chain is worth it. Off until you switch it on: Settings, Quest window, Chain rewards at the top. Thanks to the player who asked.
 
+**Changed**
+
+- In a party, a quest's tooltip in the tracker and on a creature lists everyone the same way, person by person as the game does: your name and your counts first, then each member's, the objective on the left and the count on the right, greyed with a tick once done. Your lines no longer carry drop chances there, and nothing is pushed in from the left; on your own, the tooltips are as before.
+
 ## 0.21.2
 
 **Changed**
