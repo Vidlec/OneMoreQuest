@@ -4,6 +4,10 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 ## 0.21.2
 
+**Changed**
+
+- Shift-click on a quest in the tracker untracks it. While you are typing in chat it links the quest in your message, as before; Share to chat in its right-click menu links it at any time. Thanks to the player who asked.
+
 **Fixed**
 
 - A party member who has done every objective of a quest shows each count as done, not as "?": once they are ready to turn in, the game gives one line for the whole quest in place of their counts, and it was not read. This is for members whose counts come from the game, without a quest addon.
@@ -12,6 +16,8 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 - A quest whose only line repeats what it asks (The Gordunni Scroll: "Bring the Gordunni Scroll to Rok Orhan in Camp Mojache.") no longer puts a "?" on a party member's face: there is nothing to count, so a member who has it shows as ready to turn in, and the line no longer stands in their tooltip with a "?" for a count.
 - Party members show on their quests, in the tracker, its tooltips and the quest's page, whenever the game lists their progress, even where the game's other check said they weren't on it. Their rows are found by who they are, not by their name's spelling, so a member from another realm gets their counts too. In a fight, when the game keeps a row secret, only that row's count is unknown.
 - Spoilers that keep the map's fog (every preset but Guide) now hide quest givers in a zone you have never set foot in: such a zone counted as explored, so its "!" all showed.
+- With a controller (the game's Gamepad UI), closing the map with B no longer gets OneMoreQuest blamed for a blocked action ("tried to call the protected function SetPreferredGamepadInteractTarget"). The quest window no longer asks the game to make room beside the map there, which tainted the game's own closing of it. Thanks to the player who reported it.
+- No more error from the holiday calendar when the game keeps its entries secret ("attempt to compare field 'calendarType'"): what was read of it before stays, else the holidays go by their usual days. Thanks to DeadlyDimi.
 
 ## 0.21.1
 

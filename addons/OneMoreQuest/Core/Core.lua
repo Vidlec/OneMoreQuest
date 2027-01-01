@@ -232,12 +232,18 @@ end
 -- What OneMoreQuest costs, and its errors kept: Core/Timing.lua (loaded first)
 local Timing = ns.Timing
 
+---Puts a link where the player is typing (a chat message, a macro), as the game does for its own.
+---@return boolean isAdded false when nothing is being typed
+function ns.addLinkToMessage(link)
+    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    return insert ~= nil and insert(link) == true
+end
+
 ---Puts a link in the chat: into the message being typed, or a newly opened one. By the game's own chat functions
 ---(ChatFrameUtil); the older globals are there on Forever only while its deprecation fallbacks are loaded.
 ---@return boolean isLinked
 function ns.insertChatLink(link)
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if insert and insert(link) then
+    if ns.addLinkToMessage(link) then
         return true
     end
     local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat

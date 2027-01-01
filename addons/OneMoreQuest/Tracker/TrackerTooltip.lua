@@ -222,8 +222,8 @@ local function addClickHint(entry)
         return
     end
     local clickHint = ns.Tracker.isFocused(entry.questId)
-            and "Click to open it in the quest log, ctrl-click to stop focusing, shift-click to link it in chat, right-click for more"
-        or "Click to open it in the quest log, ctrl-click to focus it, shift-click to link it in chat, right-click for more"
+            and "Click to open it in the quest log, ctrl-click to stop focusing, shift-click to untrack it (while typing in chat, to link it), right-click for more"
+        or "Click to open it in the quest log, ctrl-click to focus it, shift-click to untrack it (while typing in chat, to link it), right-click for more"
     addLine(ns.L(clickHint), GREY, true)
     ns.QuestTooltip.addHint(GameTooltip)
 end

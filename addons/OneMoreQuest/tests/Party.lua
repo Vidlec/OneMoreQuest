@@ -272,6 +272,13 @@ test("a row that only repeats what the quest asks is nothing to count: the membe
     state.partyMembers.party1.questIds = { [605] = true }
     local objectives = ns.QuestState.getQuest(605).objectives
     expectEqual(objectives[1].isWordsOnly, true, "the row is the quest's own words")
+    -- Told by the data, so in any client language: the same row in Korean
+    local korean =
+        { text = "사절이 끝날 때까지 기다리십시오.", type = "log", finished = false, numFulfilled = 0 }
+    korean.numRequired = 1
+    setQuest(state, 605, true, { korean })
+    expectEqual(ns.QuestState.getQuest(605).objectives[1].isWordsOnly, true, "the words in another language")
+    setQuest(state, 605, true, { words })
     local mira = ns.Party.getProgress(605, objectives, false)[1]
     expectEqual(mira.share, 1, "on it with nothing to count: ready to hand in, with no addon")
     -- Said by its caller to be an event (an escort): the words give no word on whether she has done it

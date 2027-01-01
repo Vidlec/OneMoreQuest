@@ -211,12 +211,16 @@ end
 -- a few tables each. Only once frames run (in the tests every asking is fresh).
 local questReads = {}
 
----@return boolean isWordsOnly The row only repeats what the quest asks, word for word as the database has it: the
----game lists such a row for a quest with nothing to count (The Gordunni Scroll's "Bring the Gordunni Scroll to Rok
----Orhan in Camp Mojache."). Nobody has a count for it: it is done when the quest is handed in.
-local function isWordsOnlyRow(questId, label)
-    local texts = ns.Database.getQuestField(questId, "objectivesText")
-    return type(texts) == "table" and label ~= "" and label == table.concat(texts, " ")
+---@return boolean isWordsOnly The row only says what the quest asks: the game lists one such row, the quest's own
+---words, for a quest the database gives nothing to count and no event to bring about (The Gordunni Scroll's "Bring
+---the Gordunni Scroll to Rok Orhan in Camp Mojache."). Nobody has a count for it: it is done when the quest is
+---handed in. Told by the data, not by the words, which are in the client's language.
+local function isWordsOnlyRow(questId, text, rowCount)
+    if rowCount ~= 1 or type(text) ~= "string" or text == "" or QuestState.getObjectiveLabel(text) ~= text then
+        return false -- (several rows, or a count in it: something to count)
+    end
+    local get = ns.Database.getQuestField
+    return next(get(questId, "objectives") or {}) == nil and not get(questId, "triggerEnd")
 end
 
 local function readQuest(questId)
@@ -242,7 +246,7 @@ local function readQuest(questId)
             fulfilled = objective.numFulfilled or 0,
             required = objective.numRequired or 0,
         }
-        objectives[#objectives].isWordsOnly = isWordsOnlyRow(questId, objectives[#objectives].label)
+        objectives[#objectives].isWordsOnly = isWordsOnlyRow(questId, objective.text, #gameObjectives)
     end
     local level = C_QuestLog.GetQuestDifficultyLevel and C_QuestLog.GetQuestDifficultyLevel(questId)
     local englishTitle = C_QuestLog.GetTitleForQuestID(questId)

@@ -512,8 +512,13 @@ local function applyMapSize(map, isWindowed)
 end
 
 ---The room the game's layout keeps beside the map: the window's width now (one pane or two), at the size the player
----chose; none while it is not docked.
+---chose; none while it is not docked. Not with the gamepad interface (MapDock.isMapHandsOff): the map's layout
+---attributes, set from an addon's code, carry its taint, and the game's HideUIPanel reads them as B closes the map;
+---its frame controls then run tainted and the gamepad action bar's SetPreferredGamepadInteractTarget is refused.
 local function reserveRoom(map, isDocked)
+    if MapDock.isMapHandsOff() then
+        return
+    end
     local windowWidth = ns.Log.getPanelWidth() * ns.Log.getWindowScale()
     local extraWidth = isDocked and math.max(0, math.floor(windowWidth - getOpenPanelWidth(map) + 0.5)) or 0
     if isResizing then
@@ -590,7 +595,8 @@ end
 local function handBackMap(map)
     hasTakenOver = false
     setNativePanelSeen(map, true)
-    if SetUIPanelAttribute then
+    local isLayoutOurs = not MapDock.isMapHandsOff() -- (the gamepad's: its layout untouched, as in reserveRoom)
+    if SetUIPanelAttribute and isLayoutOurs then
         SetUIPanelAttribute(map, "extraWidth", 0)
     end
     local isWindowed = map:IsShown() == true and not map:IsMaximized()
@@ -605,7 +611,7 @@ local function handBackMap(map)
         if map.UpdateSpacerFrameAnchoring then
             map:UpdateSpacerFrameAnchoring()
         end
-    else
+    elseif isLayoutOurs then
         updatePanelPositions(map)
     end
 end
