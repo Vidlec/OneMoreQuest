@@ -338,7 +338,7 @@ test("an id that is no quest is not opened; an addon's tracker sections changed 
 end)
 
 test(
-    "Questie's party messages need no Questie: on without it, never in the not-enabled folder, aside while it runs",
+    "Questie's party messages need no Questie: on without it, never in the not-enabled folder, reading while it runs",
     function()
         local ns = createAddon()
         local loaded = {}
@@ -350,8 +350,12 @@ test(
             expectEqual(integration.id ~= party.id, true, "not in the folder of those whose addon is not enabled")
         end
         loaded.Questie = true
-        expectEqual(ns.Integrations.getState(party), "waiting", "Questie running here: it stands aside")
-        expectEqual(ns.Integrations.getStatus(party), "Questie is on here and talks for itself.", "and says why")
+        expectEqual(ns.Integrations.getState(party), "active", "Questie running here: still in play, to read")
+        expectEqual(
+            ns.Integrations.getStatus(party),
+            "Questie is on here and talks for itself: OneMoreQuest only reads what its players send.",
+            "and says it sends nothing"
+        )
         restore()
     end
 )
