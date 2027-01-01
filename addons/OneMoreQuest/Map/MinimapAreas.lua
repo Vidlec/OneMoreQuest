@@ -70,6 +70,16 @@ local function toMinimap(vertex, position, viewRadius, radius, facing)
     return right * radius, up * radius
 end
 
+local function applyMaskToPool(pool, isRound)
+    for index = 1, #pool do
+        if isRound then
+            pool[index]:AddMaskTexture(areaMask)
+        else
+            pool[index]:RemoveMaskTexture(areaMask)
+        end
+    end
+end
+
 ---Round minimap: the areas' fills cut by a round mask; any other shape (a square minimap from a minimap addon): by
 ---the minimap's square, the frame clipping what it holds.
 local function applyAreaClip()
@@ -79,45 +89,50 @@ local function applyAreaClip()
         return
     end
     isAreaMasked = isRound
-    for _, pool in ipairs({ triangles, MinimapPins.ovals.pieces }) do
-        for _, piece in ipairs(pool) do
-            if isRound then
-                piece:AddMaskTexture(areaMask)
-            else
-                piece:RemoveMaskTexture(areaMask)
-            end
-        end
-    end
+    applyMaskToPool(triangles, isRound)
+    applyMaskToPool(MinimapPins.ovals.pieces, isRound)
     if areaFrame.SetClipsChildren then
         areaFrame:SetClipsChildren(not isRound)
     end
+end
+
+---@return number? enter, number? leave Liang-Barsky clip against one edge (p * t <= q); nil when outside
+local function clipEdge(p, q, enter, leave)
+    if p == 0 then
+        if q < 0 then
+            return nil, nil
+        end
+        return enter, leave
+    end
+    local t = q / p
+    if p < 0 then
+        if t > enter then
+            enter = t
+        end
+    elseif t < leave then
+        leave = t
+    end
+    return enter, leave
 end
 
 ---@return table? from, table? to The part of a line inside the square of this half width round the origin
 function MinimapPins.clipToSquare(from, to, half)
     local enter, leave = 0, 1
     local dx, dy = to.x - from.x, to.y - from.y
-    for _, edge in ipairs({
-        { -dx, from.x + half },
-        { dx, half - from.x },
-        { -dy, from.y + half },
-        { dy, half - from.y },
-    }) do
-        local p, q = edge[1], edge[2]
-        if p == 0 then
-            if q < 0 then
-                return nil, nil
-            end
-        else
-            local t = q / p
-            if p < 0 then
-                enter = math.max(enter, t)
-            else
-                leave = math.min(leave, t)
-            end
-        end
+    enter, leave = clipEdge(-dx, from.x + half, enter, leave)
+    if not enter then
+        return nil, nil
     end
-    if enter >= leave then
+    enter, leave = clipEdge(dx, half - from.x, enter, leave)
+    if not enter then
+        return nil, nil
+    end
+    enter, leave = clipEdge(-dy, from.y + half, enter, leave)
+    if not enter then
+        return nil, nil
+    end
+    enter, leave = clipEdge(dy, half - from.y, enter, leave)
+    if not enter or enter >= leave then
         return nil, nil
     end
     return { x = from.x + dx * enter, y = from.y + dy * enter }, { x = from.x + dx * leave, y = from.y + dy * leave }
@@ -186,8 +201,10 @@ local fillSets = {} -- [an area's triangles] = { textures, red, green, blue, alp
 local freeFills = {} -- the canvas's textures free to use again
 local edgeSets = {} -- [an area's edges] = its edge on the canvas: two lines a leg, a dark rim and the colour over it
 local freeEdgeLines = {}
+local ovalSets = {} -- [an area's points] = { textures, geometry, color, ... }: soft/oval patches laid out on fillCanvas
+local freeOvals = {}
 local drawnAreasKey -- what the areas were last drawn from, move by move: the same again draws nothing
-local areasLaidFor, areasLaidAt -- the areas, and the zoom, the canvas's fills and edges were last laid out for
+local areasLaidFor, areasLaidAt, areasLaidGeometry, areasLaidLookVersion -- what fillCanvas was last laid out for
 local areasLaidNorth, areasLaidWest -- where the player was then: the areas near there are on the canvas
 local AREA_STEP_YARDS = 60 -- how far the player walks before the areas near them are looked for again
 
@@ -215,6 +232,18 @@ local function releaseEdgeSet(key)
     end
 end
 
+local function releaseOvalSet(key)
+    local set = ovalSets[key]
+    if set then
+        for index = 1, #set.textures do
+            local texture = set.textures[index]
+            texture:Hide()
+            freeOvals[#freeOvals + 1] = texture
+        end
+        ovalSets[key] = nil
+    end
+end
+
 ---Everything laid out on the canvas leaves it (the canvas's corner moved: MinimapPins.ensureOrigin).
 local function releaseCanvasAreas()
     for key in pairs(fillSets) do
@@ -222,6 +251,9 @@ local function releaseCanvasAreas()
     end
     for key in pairs(edgeSets) do
         releaseEdgeSet(key)
+    end
+    for key in pairs(ovalSets) do
+        releaseOvalSet(key)
     end
     areasLaidFor = nil
 end
@@ -299,9 +331,11 @@ local function isAreaNear(area, position, viewRadius, reachYards)
     then
         return false
     end
+    local limitSq = limit * limit
     for index = 1, #points do
         local point = points[index]
-        if ns.Geometry.getDistance(position.north, position.west, point.y, point.x) <= limit then
+        local dn, dw = point.y - position.north, point.x - position.west
+        if dn * dn + dw * dw <= limitSq then
             return true
         end
     end
@@ -309,6 +343,8 @@ local function isAreaNear(area, position, viewRadius, reachYards)
 end
 
 local NO_PIECES = {}
+local pieceFrom, pieceTo = {}, {}
+local patrolPoints, patrolLight = {}, {}
 
 -- How the lines placed on the minimap itself are drawn, set once for each area (or patrol) before its lines: the
 -- minimap's radius, the circles they are cut round, how they are cut at the rim (clip), the dark line under
@@ -320,8 +356,13 @@ local pen = {}
 ---the game) and round every circle kept clear, each piece a dark rim line under the line in its colour.
 local function drawPieces(fromX, fromY, toX, toY)
     local radius = pen.radius
-    local from, to = pen.clip({ x = fromX, y = fromY }, { x = toX, y = toY }, radius - 1)
-    for _, piece in ipairs(from and MinimapPins.cutAround(from, to, pen.clear or NO_PIECES) or NO_PIECES) do
+    pieceFrom.x, pieceFrom.y = fromX, fromY
+    pieceTo.x, pieceTo.y = toX, toY
+    local from, to = pen.clip(pieceFrom, pieceTo, radius - 1)
+    if not from then
+        return
+    end
+    for _, piece in ipairs(MinimapPins.cutAround(from, to, pen.clear or NO_PIECES)) do
         local under = acquireLine(pen.underColor, pen.underAlpha, pen.underWidth, 2)
         under:SetStartPoint("TOPLEFT", areaFrame, piece.from.x + radius, piece.from.y - radius)
         under:SetEndPoint("TOPLEFT", areaFrame, piece.to.x + radius, piece.to.y - radius)
@@ -337,46 +378,96 @@ end
 local function drawPatrol(area, position, viewRadius, radius, facing, clear)
     local look = ns.MapMarks.getAreaLook()
     local color = area.color or ns.MapMarks.getQuestColor(area.number, area.questId)
-    local points = {}
-    for _, point in ipairs(area.points) do
-        local x, y = toMinimap(point, position, viewRadius, radius, facing)
-        points[#points + 1] = { x = x, y = y }
+    local count = #area.points
+    for index = 1, count do
+        local x, y = toMinimap(area.points[index], position, viewRadius, radius, facing)
+        local slot = patrolPoints[index]
+        if not slot then
+            slot = {}
+            patrolPoints[index] = slot
+        end
+        slot.x, slot.y = x, y
+    end
+    for index = #patrolPoints, count + 1, -1 do
+        patrolPoints[index] = nil
     end
     local dashAlpha = area.isFocused and look.focusedTrailAlpha or look.trailAlpha
-    local light =
-        { color[1] + (1 - color[1]) * 0.55, color[2] + (1 - color[2]) * 0.55, color[3] + (1 - color[3]) * 0.55 }
+    patrolLight[1] = color[1] + (1 - color[1]) * 0.55
+    patrolLight[2] = color[2] + (1 - color[2]) * 0.55
+    patrolLight[3] = color[3] + (1 - color[3]) * 0.55
     pen.radius, pen.clear = radius, clear
     pen.clip = isAreaMasked and MinimapPins.clipToCircle or MinimapPins.clipToSquare
     pen.underColor, pen.underAlpha = look.rimColor, dashAlpha * ns.MapMarks.DASH_SHADOW_ALPHA
     pen.underWidth = ns.MapMarks.DASH_SHADOW_WIDTH
-    pen.color, pen.alpha, pen.width = light, dashAlpha, ns.MapMarks.DASH_WIDTH
-    for _, dash in ipairs(ns.MapMarks.composeDashes(points, ns.MapMarks.DASH_PIXELS, ns.MapMarks.DASH_GAP_PIXELS)) do
+    pen.color, pen.alpha, pen.width = patrolLight, dashAlpha, ns.MapMarks.DASH_WIDTH
+    for _, dash in ipairs(ns.MapMarks.composeDashes(patrolPoints, ns.MapMarks.DASH_PIXELS, ns.MapMarks.DASH_GAP_PIXELS)) do
         drawPieces(dash.from.x, dash.from.y, dash.to.x, dash.to.y)
     end
 end
 
----@return string key Everything the areas are drawn from, move by move: where the player is and faces, the zoom,
----the minimap's size, what is kept clear, and the areas themselves
-local function getAreasKey(position, viewRadius, radius, facing, clear)
+local lastAreasDraw = { hasState = false, clearCount = 0 } -- scalar snapshot of last move-by-move areas draw
+local lastClearCoords = {} -- flat x, y, radius triples (quantized to 0.1 px) for zero-allocation comparison
+
+---@return boolean isSame Everything the areas are drawn from, move by move, matches the last drawing (no strings made)
+local function isSameAreasState(position, viewRadius, radius, facing, clear)
+    local state = lastAreasDraw
     if not position then
-        return "-"
+        if state.hasState and state.hasPosition == false then
+            return true
+        end
+        state.hasState, state.hasPosition = true, false
+        return false
     end
-    local key = string.format(
-        "%s:%s:%.2f:%.2f:%s:%.2f:%.2f:%s:%s",
-        ns.MapMarksWorld.getGeometry(),
-        tostring(Shared.shownAreas),
-        position.north,
-        position.west,
-        tostring(position.continentId),
-        viewRadius,
-        radius,
-        tostring(facing),
-        tostring(isAreaMasked)
-    )
-    for _, point in ipairs(clear or {}) do
-        key = key .. string.format(":%.1f,%.1f,%.1f", point.x, point.y, point.radius)
+    local geometry = ns.MapMarksWorld.getGeometry()
+    local shownAreas = Shared.shownAreas
+    local north = math.floor(position.north * 100 + 0.5)
+    local west = math.floor(position.west * 100 + 0.5)
+    local viewKey = math.floor(viewRadius * 100 + 0.5)
+    local radiusKey = math.floor(radius * 100 + 0.5)
+    local clearList = clear or NO_PIECES
+    local clearCount = #clearList
+    local isSame = state.hasState
+        and state.hasPosition == true
+        and state.geometry == geometry
+        and state.shownAreas == shownAreas
+        and state.north == north
+        and state.west == west
+        and state.continentId == position.continentId
+        and state.viewKey == viewKey
+        and state.radiusKey == radiusKey
+        and state.facing == facing
+        and state.isAreaMasked == isAreaMasked
+        and state.clearCount == clearCount
+    if isSame then
+        for index = 1, clearCount do
+            local point = clearList[index]
+            local base = (index - 1) * 3
+            if
+                lastClearCoords[base + 1] ~= math.floor(point.x * 10 + 0.5)
+                or lastClearCoords[base + 2] ~= math.floor(point.y * 10 + 0.5)
+                or lastClearCoords[base + 3] ~= math.floor(point.radius * 10 + 0.5)
+            then
+                isSame = false
+                break
+            end
+        end
     end
-    return key
+    if isSame then
+        return true
+    end
+    state.hasState, state.hasPosition = true, true
+    state.geometry, state.shownAreas = geometry, shownAreas
+    state.north, state.west, state.continentId = north, west, position.continentId
+    state.viewKey, state.radiusKey, state.facing = viewKey, radiusKey, facing
+    state.isAreaMasked, state.clearCount = isAreaMasked, clearCount
+    for index = 1, clearCount do
+        local point = clearList[index]
+        local base = (index - 1) * 3
+        lastClearCoords[base + 1] = math.floor(point.x * 10 + 0.5)
+        lastClearCoords[base + 2] = math.floor(point.y * 10 + 0.5)
+        lastClearCoords[base + 3] = math.floor(point.radius * 10 + 0.5)
+    end
+    return false
 end
 
 -- The ovals fitted round an area's spawns, by the area's points (MinimapCompose keeps those, a table a quest's set of
@@ -542,11 +633,10 @@ end
 ---here) and a turning one.
 local function drawAreasMoveByMove(position, viewRadius, radius, facing, clear)
     -- Called at every move and once a second besides: with nothing it draws from changed, all stays as it is
-    local key = getAreasKey(position, viewRadius, radius, facing, clear)
-    if key == drawnAreasKey then
+    if isSameAreasState(position, viewRadius, radius, facing, clear) then
         return
     end
-    drawnAreasKey = key
+    drawnAreasKey = true
     triangles.usedCount, lines.usedCount, MinimapPins.ovals.pieces.usedCount = 0, 0, 0
     local view = moveView
     view.position, view.viewRadius, view.radius, view.facing, view.clear = position, viewRadius, radius, facing, clear
@@ -673,31 +763,126 @@ local function placeEdge(area, color, look, pixelsPerYard, origin)
     end
 end
 
----The fills and edges of the areas near the player, on the canvas: laid out where they are not yet (once, in yards
----from the canvas's corner: right is less west, down is less north), restyled where their quest came into focus
----or left it or the zoom changed, taken off where no longer near or drawn.
+local canvasOvalCorners = { {}, {}, {}, {} }
+
+local function takeCanvasOvalTexture(picture, level, color, alpha)
+    local texture = freeOvals[#freeOvals]
+    if texture then
+        freeOvals[#freeOvals] = nil
+    else
+        texture = ns.Widgets.remember(glide(fillCanvas:CreateTexture(nil, "ARTWORK", nil, 1)))
+    end
+    if texture.picture ~= picture then
+        texture.picture = picture
+        texture:SetTexture(picture)
+    end
+    if texture.level ~= level then
+        texture.level = level
+        texture:SetDrawLayer("ARTWORK", level)
+    end
+    texture:SetVertexColor(color[1], color[2], color[3], alpha)
+    ns.MapMarks.setQuad(
+        texture,
+        canvasOvalCorners[1],
+        canvasOvalCorners[2],
+        canvasOvalCorners[3],
+        canvasOvalCorners[4],
+        fillCanvas
+    )
+    texture:Show()
+    return texture
+end
+
+---Soft shadows or ovals laid out in world yards on fillCanvas so walking slides them with 0 widget calls per move.
+local function placeOvalsOnCanvas(area, geometry, color, look, pixelsPerYard, origin)
+    local World = ns.MapMarksWorld
+    local isFocused = area.isFocused == true
+    local set = ovalSets[area.points]
+    if
+        set
+        and set.geometry == geometry
+        and set.lookVersion == look.version
+        and set.isFocused == isFocused
+        and set.red == color[1]
+        and set.green == color[2]
+        and set.blue == color[3]
+        and (geometry == "soft" or set.pixelsPerYard == pixelsPerYard)
+    then
+        return
+    end
+    if set then
+        releaseOvalSet(area.points)
+    end
+    if area.ovalsFor ~= geometry then
+        area.ovalsFor = geometry
+        area.ovals = getFittedOvals(area.points, geometry)
+    end
+    local textures = {}
+    local fillAlpha = isFocused and look.focusedFillAlpha or look.fillAlpha
+    local edgeAlpha = isFocused and look.focusedEdgeAlpha or look.edgeAlpha
+    local edgePixels = isFocused and look.focusedEdgePixels or look.edgePixels
+    for _, oval in ipairs(area.ovals) do
+        for corner = 1, 4 do
+            local west, north = World.getOvalCorner(oval, corner)
+            canvasOvalCorners[corner].x = origin.west - west
+            canvasOvalCorners[corner].y = origin.north - north
+        end
+        local picture, fillShare, edgeShare = World.getOvalLook(oval)
+        if look.hasFill then
+            textures[#textures + 1] = takeCanvasOvalTexture(picture, 1, color, fillAlpha * fillShare)
+        end
+        if look.hasEdges and oval.isSoft then
+            textures[#textures + 1] = takeCanvasOvalTexture(picture, 2, color, edgeAlpha * edgeShare)
+        elseif look.hasEdges then
+            local across = (oval.along + oval.across) * pixelsPerYard
+            textures[#textures + 1] = takeCanvasOvalTexture(World.getOvalRing(across, edgePixels), 3, color, edgeAlpha)
+        end
+    end
+    ovalSets[area.points] = {
+        textures = textures,
+        geometry = geometry,
+        lookVersion = look.version,
+        isFocused = isFocused,
+        red = color[1],
+        green = color[2],
+        blue = color[3],
+        pixelsPerYard = pixelsPerYard,
+    }
+end
+
+---The fills, ovals, and edges of the areas near the player, on the canvas: laid out where they are not yet (once,
+---in yards from the canvas's corner: right is less west, down is less north), restyled where their quest came into
+---focus or left it or the zoom changed, taken off where no longer near or drawn.
 local function layOutAreas(position, viewRadius, radius)
     local pixelsPerYard = radius / viewRadius
     local look = ns.MapMarks.getAreaLook()
+    local geometry = ns.MapMarksWorld.getGeometry()
     local origin = Shared.worldOrigin
     -- (laid out again once the player has walked AREA_STEP_YARDS on: every area that could show before then)
     local reachYards = ns.MapMarks.AREA_REACH_YARDS + AREA_STEP_YARDS * 1.5
     local isWanted = {} -- [an area's triangles or edges] = true for what is on the canvas this time
+    local isWantedOvals = {}
     for _, area in ipairs(Shared.shownAreas) do
         if not area.isPatrol and isAreaNear(area, position, viewRadius, reachYards) then
             local color = area.color or ns.MapMarks.getQuestColor(area.number, area.questId)
-            -- (a fill or an outline switched off: nothing of it on the canvas, so what was there is taken off below)
-            if look.hasFill and #area.triangles > 0 then
-                placeFill(area, color, area.isFocused and look.focusedFillAlpha or look.fillAlpha, origin)
-                isWanted[area.triangles] = true
-            end
-            if (look.hasEdges or area.isRough) and #area.edges > 0 then
-                placeEdge(area, color, look, pixelsPerYard, origin)
-                isWanted[area.edges] = true
+            local isOval = geometry ~= "traced" and not area.isRough and area.points ~= nil
+            if isOval then
+                placeOvalsOnCanvas(area, geometry, color, look, pixelsPerYard, origin)
+                isWantedOvals[area.points] = true
+            else
+                -- (a fill or an outline switched off: nothing of it on the canvas, so what was there is taken off below)
+                if look.hasFill and #area.triangles > 0 then
+                    placeFill(area, color, area.isFocused and look.focusedFillAlpha or look.fillAlpha, origin)
+                    isWanted[area.triangles] = true
+                end
+                if (look.hasEdges or area.isRough) and #area.edges > 0 then
+                    placeEdge(area, color, look, pixelsPerYard, origin)
+                    isWanted[area.edges] = true
+                end
             end
         end
     end
-    -- Fills and edges of areas no longer near, or no longer drawn, leave the canvas
+    -- Fills, ovals, and edges of areas no longer near, or no longer drawn, leave the canvas
     for key in pairs(fillSets) do
         if not isWanted[key] then
             releaseFillSet(key)
@@ -706,6 +891,11 @@ local function layOutAreas(position, viewRadius, radius)
     for key in pairs(edgeSets) do
         if not isWanted[key] then
             releaseEdgeSet(key)
+        end
+    end
+    for key in pairs(ovalSets) do
+        if not isWantedOvals[key] then
+            releaseOvalSet(key)
         end
     end
 end
@@ -809,15 +999,16 @@ local function isAreaCanvasUsed(position, facing)
         and fillCanvas ~= nil
         and not isAreaMasked
         and not facing
-        and ns.MapMarksWorld.getGeometry() == "traced"
         and MinimapPins.isCanvasOff ~= true
 end
 
----@return boolean isStale The canvas's areas are laid out again: when they are chosen, when the zoom changes, and
----once the player has walked on far enough for others to be near (those already there stay as they are)
+---@return boolean isStale The canvas's areas are laid out again: when they are chosen, when the zoom or look changes,
+---and once the player has walked on far enough for others to be near (those already there stay as they are)
 local function areCanvasAreasStale(position, pixelsPerYard)
     return areasLaidFor ~= Shared.shownAreas
         or areasLaidAt ~= pixelsPerYard
+        or areasLaidGeometry ~= ns.MapMarksWorld.getGeometry()
+        or areasLaidLookVersion ~= ns.MapMarks.getAreaLook().version
         or not areasLaidNorth
         or math.abs(position.north - areasLaidNorth) > AREA_STEP_YARDS
         or math.abs(position.west - areasLaidWest) > AREA_STEP_YARDS
@@ -835,7 +1026,7 @@ function MinimapPins.drawAreas(position, viewRadius, radius, facing, clear)
     local isOnCanvas = isAreaCanvasUsed(position, facing)
     lastMove.isAreaCanvas = isOnCanvas
     if not isOnCanvas then
-        if next(fillSets) or next(edgeSets) then
+        if next(fillSets) or next(edgeSets) or next(ovalSets) then
             releaseCanvasAreas()
         end
         MinimapPins.hideCanvas(fillCanvas)
@@ -845,6 +1036,7 @@ function MinimapPins.drawAreas(position, viewRadius, radius, facing, clear)
     if drawnAreasKey ~= nil then
         -- The pieces placed move by move, when last drawn that way, leave (the ovals too: else they stay put)
         drawnAreasKey = nil
+        lastAreasDraw.hasState = false
         hidePiecesFrom(triangles, 1)
         hidePiecesFrom(MinimapPins.ovals.pieces, 1)
         triangles.usedCount, MinimapPins.ovals.pieces.usedCount = 0, 0
@@ -854,6 +1046,7 @@ function MinimapPins.drawAreas(position, viewRadius, radius, facing, clear)
     MinimapPins.placeCanvas(fillCanvas, position.north, position.west, pixelsPerYard)
     if areCanvasAreasStale(position, pixelsPerYard) then
         areasLaidFor, areasLaidAt = Shared.shownAreas, pixelsPerYard
+        areasLaidGeometry, areasLaidLookVersion = ns.MapMarksWorld.getGeometry(), ns.MapMarks.getAreaLook().version
         areasLaidNorth, areasLaidWest = position.north, position.west
         layOutAreas(position, viewRadius, radius)
     end

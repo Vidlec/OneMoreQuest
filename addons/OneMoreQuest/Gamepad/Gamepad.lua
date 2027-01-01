@@ -1647,6 +1647,16 @@ end
 ---the same with the pad and the mouse).
 function Gamepad.sync()
     ns.noteActivity("gamepad sync")
+    if Gamepad.isGamepadUI() then
+        if Gamepad.syncTaintWatch then
+            Gamepad.syncTaintWatch()
+        end
+        if not state.isHooked then
+            Gamepad.hookWindow()
+        end
+    elseif Gamepad.syncTaintWatch then
+        Gamepad.syncTaintWatch()
+    end
     local window = ns.Log and ns.Log.getWindow and ns.Log.getWindow()
     if not window then
         return
@@ -1669,6 +1679,9 @@ end
 ---A fight begins: every button of OneMoreQuest's let go of now, while bindings can still change (left bound, a
 ---window closed in the fight would keep the d-pad from the game till it is over); bound again after it.
 function Gamepad.beforeCombat()
+    if not state.isHooked and not state.isActive then
+        return
+    end
     takeRightStick(false)
     freeLeftStick(false)
     Gamepad.releasePadButtons()
@@ -1679,15 +1692,18 @@ end
 
 ---A fight is over: the buttons the fight held back bound.
 function Gamepad.afterCombat()
+    if not state.isHooked and not Gamepad.isGamepadUI() then
+        return
+    end
     Gamepad.sync()
     takeRightStick(state.isActive)
     Gamepad.rebindPadButtons()
 end
 
 ---------------------------------------------------------------------------------------------------------------
--- The window's parts for the pad, made once it is there
+-- The window's parts for the pad, made once it is there (on first gamepad use)
 
-local function hookWindow()
+function Gamepad.hookWindow()
     local window = ns.Log and ns.Log.getWindow and ns.Log.getWindow()
     if state.isHooked or not window then
         return
@@ -1728,8 +1744,9 @@ local function hookWindow()
 end
 
 function Gamepad.create()
-    Gamepad.watchGameTaint()
-    hookWindow()
+    if not Gamepad.isGamepadUI() then
+        return
+    end
     Gamepad.sync()
 end
 
