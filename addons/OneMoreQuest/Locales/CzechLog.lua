@@ -39,6 +39,7 @@ ns.Locale.add("cs", {
     ["Track all here"] = "Sledovat vše tady",
     ["Track all"] = "Sledovat vše",
     ["Untrack all"] = "Nesledovat nic",
+    ["Untrack all quests"] = "Nesledovat žádné questy",
     ["Open recipe"] = "Otevřít recept",
     ["Professions"] = "Profese",
     ["Collections"] = "Sbírky",

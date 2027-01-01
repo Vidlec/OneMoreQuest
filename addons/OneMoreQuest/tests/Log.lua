@@ -849,6 +849,27 @@ test(
     end
 )
 
+test("the filter menu can untrack every quest, including those in other zones", function()
+    local ns, state = createAddon()
+    setQuest(state, 201, false, { killObjective(5, 12) })
+    setQuest(state, 301, false, { killObjective(2, 12) })
+    state.watchedQuestIds = { 201, 301 }
+    ns.Tracker.create()
+    ns.Log.create()
+    local buttons = {}
+    local root = {
+        CreateButton = function(_, text, handler)
+            buttons[text] = handler
+            return {}
+        end,
+    }
+    expectEqual(ns.Log.addUntrackAllQuestsMenuItem(root), true, "the global action is offered")
+    buttons[ns.L("Untrack all quests")]()
+    expectEqual(ns.QuestState.countWatched({ 201, 301 }), 0, "every tracked quest is untracked")
+    expectEqual(ns.QuestState.getLogSize(), 2, "every quest stays in the log")
+    expectEqual(ns.Log.addUntrackAllQuestsMenuItem(root), false, "nothing tracked: no global action")
+end)
+
 test("opening the quest log opens the focused quest's group to bring it into view", function()
     local ns, state = createAddon()
     setQuest(state, 201, false, { killObjective(5, 12) })

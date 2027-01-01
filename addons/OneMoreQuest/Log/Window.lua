@@ -871,6 +871,10 @@ function filterDropdown.create(search)
                 filter
             )
         end
+        if #ns.QuestState.getWatchedQuestIds() > 0 then
+            root:CreateDivider()
+            Log.addUntrackAllQuestsMenuItem(root)
+        end
     end)
     return dropdown
 end
