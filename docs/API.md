@@ -420,6 +420,11 @@ trackerButtons = {
 called a frame after a drawing that changed your slots (moved, came, went), never in the middle of one, and again
 after a fight ends. It is not called when nothing changed.
 
+For a protected button that should follow the tracker while dragged, add an optional `move(slots)` callback. It
+receives the same slot structure with live positions, only while dragging outside combat and at most 30 times a second
+when positions change. Reposition existing buttons here; do not redraw rows or change which slots you request. The
+regular `place(slots)` remains authoritative on release and handles row changes and combat recovery as before.
+
 **Plain UI** goes on `slot.frame`: parent your things to it, or anchor them to it. It scrolls, hides and fades with
 its row. The tracker reuses its rows for other quests, so anchor again on each `place` call, and hide what a call no
 longer gives a slot for.

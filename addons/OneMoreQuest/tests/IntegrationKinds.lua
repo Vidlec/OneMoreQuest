@@ -573,3 +573,76 @@ test(
         expectEqual(ns.Integrations.getState(integration), "absent", "without EllesmereUI: its addon not enabled")
     end
 )
+
+test("tracker button drag reports live slot geometry only to opted-in providers outside combat", function()
+    local ns = createAddon()
+    local api = OneMoreQuestAPI.GetInterface(1)
+    local updates, placements, legacyPlacements = {}, {}, {}
+    expectEqual(api.RegisterIntegration({
+        id = "DragButtons",
+        label = "Drag Buttons",
+        providers = {
+            trackerButtons = {
+                place = function(slots)
+                    placements[#placements + 1] = slots
+                end,
+                move = function(slots)
+                    updates[#updates + 1] = slots
+                end,
+            },
+        },
+    }), true, "register drag-aware provider")
+    expectEqual(api.RegisterIntegration({
+        id = "LegacyButtons",
+        label = "Legacy Buttons",
+        providers = {
+            trackerButtons = {
+                place = function(slots)
+                    legacyPlacements[#legacyPlacements + 1] = slots
+                end,
+            },
+        },
+    }), true, "register existing provider")
+
+    local x, y = 100, 200
+    local frame = {
+        GetLeft = function() return x end,
+        GetTop = function() return y end,
+        GetWidth = function() return 16 end,
+        GetHeight = function() return 18 end,
+        GetEffectiveScale = function() return 1 end,
+        IsVisible = function() return true end,
+    }
+    local row = { kind = "quest", questId = 42 }
+    ns.TrackerButtons.measure(row)
+    row.frames = { frame, frame }
+    ns.TrackerButtons.apply({ row })
+    expectEqual(#placements, 1, "initial placement")
+    expectEqual(#legacyPlacements, 1, "legacy initial placement")
+    expectEqual(ns.TrackerButtons.hasDragSlots(), true, "only new provider opts in")
+    ns.TrackerButtons.moveSlots()
+    expectEqual(#updates, 0, "stationary slot")
+    x, y = 150, 225
+    ns.TrackerButtons.moveSlots()
+    ns.TrackerButtons.moveSlots()
+    expectEqual(#updates, 1, "one callback for actual motion")
+    expectEqual(updates[1][1].x, 150, "live x")
+    expectEqual(updates[1][1].y, 225, "live y")
+    expectEqual(updates[1][1].questId, 42, "same quest")
+    expectEqual(placements[1][1].x, 100, "previous snapshot retained")
+    expectEqual(#legacyPlacements, 1, "legacy callback unchanged")
+
+    local previousLockdown = InCombatLockdown
+    InCombatLockdown = function() return true end
+    x = 170
+    ns.TrackerButtons.moveSlots()
+    InCombatLockdown = previousLockdown
+    expectEqual(#updates, 1, "no movement callback in combat")
+
+    x, y = 100, 200
+    ns.TrackerButtons.finishDrag()
+    ns.TrackerButtons.apply({ row })
+    expectEqual(#placements, 2, "final placement even when the drag returns to its starting point")
+    expectEqual(placements[2][1].x, 100, "final x")
+    expectEqual(#legacyPlacements, 1, "legacy provider still unchanged")
+end)

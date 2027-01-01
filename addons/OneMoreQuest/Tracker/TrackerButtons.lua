@@ -30,6 +30,7 @@ local MAX_SLOTS = 60 -- slots one addon is given at most (the rows in view are f
 ---@field wants (fun(row: TrackerButtonRow): boolean)? Whether it wants a slot on this row; without it, on every
 ---quest's title row
 ---@field place fun(slots: TrackerButtonSlot[]) Its slots now, in view (an empty list: none)
+---@field move (fun(slots: TrackerButtonSlot[]))? Updated screen positions during a drag, outside combat
 
 ---@class TrackerButtonRow A row an addon is asked about
 ---@field kind "quest"|"line"
@@ -65,10 +66,12 @@ Integrations.defineKind("trackerButtons", {
         width = { value = cleanWidth },
         wants = { answer = Clean.flag },
         place = { answer = Clean.nothing, isRequired = true },
+        move = { answer = Clean.nothing },
     },
 })
 
 local told = {} -- [provider] = the slots it was last given, as a signature (told again only when they differ)
+local dragSlots, dragTold = {}, {} -- last placed slots and most recent live position, for opt-in providers
 local waiting = {} -- [provider] = the slots to give it at the next frame
 local isTelling = false -- a telling is queued for the next frame
 local askedRow = {} -- the row an addon is asked about (one table, filled again for each question)
@@ -122,7 +125,7 @@ function TrackerButtons.forget()
             Integrations.call(provider, "place", {})
         end
     end
-    told = {}
+    told, dragSlots, dragTold = {}, {}, {}
     if ns.Tracker and ns.Tracker.queueRefresh then
         ns.Tracker.queueRefresh()
     end
@@ -156,6 +159,10 @@ local function tellWaiting()
         local signature = sign(slots)
         if told[provider] ~= signature then
             told[provider] = signature
+            if provider.move then
+                dragSlots[provider] = #slots > 0 and slots or nil
+                dragTold[provider] = nil
+            end
             Integrations.call(provider, "place", slots)
         end
     end
@@ -192,6 +199,42 @@ local function makeSlot(row, frame)
         height = frame:GetHeight(),
         scale = frame:GetEffectiveScale() / parentScale,
     }
+end
+
+---Only an integration with something visible and a move callback needs drag updates.
+function TrackerButtons.hasDragSlots()
+    return next(dragSlots) ~= nil
+end
+
+---Reads only the current slot frames, without laying out or redrawing any rows.
+function TrackerButtons.moveSlots()
+    if InCombatLockdown and InCombatLockdown() then
+        return
+    end
+    for _, provider in ipairs(Integrations.getActive("trackerButtons")) do
+        local previous = dragSlots[provider]
+        if previous and not waiting[provider] then
+            local slots = {}
+            for _, slot in ipairs(previous) do
+                if slot.frame:IsVisible() then
+                    slots[#slots + 1] = makeSlot(slot, slot.frame)
+                end
+            end
+            local signature = sign(slots)
+            if signature ~= (dragTold[provider] or told[provider]) then
+                dragTold[provider] = signature
+                Integrations.call(provider, "move", slots)
+            end
+        end
+    end
+end
+
+---Makes the next redraw deliver an authoritative final position even if it equals the pre-drag position.
+function TrackerButtons.finishDrag()
+    for provider in pairs(dragTold) do
+        told[provider] = nil
+    end
+    dragTold = {}
 end
 
 ---After a drawing: each addon in play is given (a frame later) its slots on the rows in view.
